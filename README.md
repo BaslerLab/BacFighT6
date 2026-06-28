@@ -1,6 +1,6 @@
 # BacFighT6: Simulation of T6SS-mediated Bacterial Interactions
 
-**Version:** 10.0 (27.6.2026)
+**Version:** 10.1 (28.6.2026)
 
 **Developed by:** Marek Basler (University of Basel, Biozentrum) with assistance from Gemini 2.5 - 3.5.
 
@@ -159,6 +159,7 @@ This panel features the main simulation parameters as well as advanced controls 
 * **Reset Settings to Defaults:** Resets all simulation parameters in the control panel to their original default values. This action does *not* clear the arena or change the current simulation seed.
 
 ### 5.6. Exports & Buffers (Panel)
+* **Save Rate:** Defines how frequently the simulation state is captured and buffered (e.g., setting to 100 means history, arena layouts, and graphs will only capture every 100th step). This significantly reduces memory usage for very long simulations (sparse history). The first and final steps of the simulation are always recorded regardless of this rate.
 * **Arena Layout:** Checkbox. If enabled, the `q,r,type` of all active cells is recorded at each step. This data can be downloaded as a ZIP of TSV files. This also enables the "Load Step to Arena" feature in the report modal.
 * **Full State History:** Checkbox. If enabled, the *entire* simulation state (all cell properties, AI grids, stats) is saved at each step. This is required for the Time-Travel feature and for saving/loading complete sessions (`.bft6` files). ⚠️ **This is a memory-intensive option.**
 * **Arena Images:** Checkbox. If enabled, a PNG image of the arena is captured at each step.

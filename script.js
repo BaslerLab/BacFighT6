@@ -1,4 +1,4 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.01 (27.6.2026)
+// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.1 (28.6.2026)
 // Copyright (c) 2025 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
@@ -388,6 +388,7 @@
 		"Simulation_Duration_Minutes": "totalSimulationMinutesInput",
 		"Simulation_Step_Delay_ms": "simulationSpeedInput",
 		"Simulation_Render_Rate_every_N_steps": "renderRateInput",
+		"Simulation_History_Record_Rate": "historyRecordRateInput",
 	    "Simulation_Seed": "simulationSeedInput",
 		"Arena_State_Export_Enabled": "saveArenaStatesCheckbox",
         "Full_State_History_Enabled": "saveFullHistoryCheckbox",
@@ -604,6 +605,9 @@
 		lastMouseX: null,
 		lastMouseY: null,
 	    runTimestamp: null,
+	    realTimeStartTime: null,
+	    realTimeElapsedMs: 0,
+        lastUiUpdateTime: 0,
 	    lastRngCounts: [],
 		isHistoryPlaying: false,
 
@@ -2263,6 +2267,9 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 		simState.config.simulationControl.simulationSpeedMs = parseInt(simulationSpeedInput.value);
 		simState.config.simulationControl.totalSimulationMinutes = parseInt(totalSimulationMinutesInput.value);
 	    simState.config.simulationControl.renderRate = parseInt(document.getElementById('renderRateInput').value) || 1;
+		
+		const historyRecordRateInput = document.getElementById('historyRecordRateInput');
+		simState.config.historyRecordRate = historyRecordRateInput ? (parseInt(historyRecordRateInput.value, 10) || 1) : 1;
 
 		updatePercentFullDisplay(); 
 
@@ -2381,6 +2388,10 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 		simState.isScrubbing = false;
 		simState.isInitialized = false;
 	    simState.runTimestamp = null;
+	    simState.realTimeStartTime = null;
+	    simState.realTimeElapsedMs = 0;
+        simState.lastUiUpdateTime = 0;
+		simState.lastHoveredHexKey = null;
 		exportEmptyGridCanvas = null;
 		exportEmptyGridCanvasKey = "";
 
@@ -3672,6 +3683,7 @@ startButton.addEventListener('click', () => {
     simState.isScrubbing = false;
     simState.isRunning = true;
     simState.isStepping = false;
+    simState.realTimeStartTime = performance.now();
 
     reportModalOverlay.classList.add('hidden');
     graphModalOverlay.classList.add('hidden');
@@ -3684,6 +3696,10 @@ startButton.addEventListener('click', () => {
 	pauseButton.addEventListener('click', async () => {
 		if (!simState.isInitialized || !simState.isRunning) return;
 		simState.isRunning = false; simState.isStepping = false;
+        if (simState.realTimeStartTime) {
+            simState.realTimeElapsedMs += performance.now() - simState.realTimeStartTime;
+            simState.realTimeStartTime = null;
+        }
 		simState.isScrubbing = true;
 		clearTimeout(simState.timeoutId); 
 		updateButtonStatesAndUI();
@@ -4525,6 +4541,8 @@ function rehydrateCells(plainCellMap) {
 	
 async function runSimulationStep() {
 	try {
+        const now = performance.now();
+        const shouldUpdateUI = (!simState.lastUiUpdateTime || now - simState.lastUiUpdateTime >= 100);
 
         // Run the spike detection logic first, using the state from the end of the last step.
         checkForRngSpike();
@@ -4535,14 +4553,17 @@ async function runSimulationStep() {
         }
 
 
+		const isRecordStep = (simState.simulationStepCount % (simState.config.historyRecordRate || 1) === 0);
 		const stepAlreadyRecorded = simState.historicalData.length > 0 &&
 			simState.historicalData[simState.historicalData.length - 1].time === simState.simulationStepCount;
 
 		if (simState.config.historyEnabled) {
-			if (!stepAlreadyRecorded) {
+			if (!stepAlreadyRecorded && isRecordStep) {
 				captureFullState();
 			}
-			updateTimeTravelSlider();
+            if (shouldUpdateUI) {
+			    updateTimeTravelSlider();
+            }
 		}
 		if (!simState.isInitialized || (!simState.isRunning && !simState.isStepping)) {
 			if(simState.isStepping) { simState.isStepping = false; updateButtonStatesAndUI(); }
@@ -4560,6 +4581,10 @@ async function runSimulationStep() {
 			// This state hasn't been recorded by the loop yet if we stop here.
 			// So, we will record it once more if it's the *exact* end time.
 			if (!simState.finalStateRecorded) { // Add a flag to record only once
+				if (simState.config.historyEnabled) {
+					captureFullState();
+					updateTimeTravelSlider();
+				}
 				// Record final state
 				let currentLiveAttackerCount = 0, currentLivePreyCount = 0, currentLiveDefenderCount = 0;
 				let currentDeadLysingAttackerCount = 0, currentDeadLysingPreyCount = 0, currentDeadLysingDefenderCount = 0;
@@ -4611,7 +4636,7 @@ async function runSimulationStep() {
 		const currentGridRadius = simState.config.hexGridActualRadius; // Use current config for bounds checking
 
 		// --- Record and Visualize Current State (for current simState.simulationStepCount) ---
-		if (!stepAlreadyRecorded) {
+		if (!stepAlreadyRecorded && isRecordStep) {
 			let currentLiveAttackerCount = 0, currentLivePreyCount = 0, currentLiveDefenderCount = 0;
 			let currentDeadLysingAttackerCount = 0, currentDeadLysingPreyCount = 0, currentDeadLysingDefenderCount = 0;
 			// Barriers are not included in historical data counts
@@ -4656,22 +4681,28 @@ async function runSimulationStep() {
             drawGrid(); // Only draw if it's a render step
         }
 
-		updateStats(); // Displays stats for the current simState.simulationStepCount
+        if (shouldUpdateUI || isThisFrameRendered) {
+		    updateStats(); // Displays stats for the current simState.simulationStepCount
+            
+            if (shouldUpdateUI) {
+                simState.lastUiUpdateTime = now;
+            }
 
-		// Update inspector panel if mouse is hovering over a hex
-		if (simState.lastHoveredHexKey) {
-			try {
-				const [q_str, r_str] = simState.lastHoveredHexKey.split(',');
-				const q = parseInt(q_str, 10);
-				const r = parseInt(r_str, 10);
-				// The inspector needs the raw data source for the step that was JUST processed
-				const stateSource = simState.optimizedHistoryFrames.get(simState.simulationStepCount - 1) || simState;
-				updateHoverInfoPanel(q, r, stateSource);
-			} catch (e) {
-				console.error("Error auto-updating hover panel:", e);
-				simState.lastHoveredHexKey = null; // Reset on error
-			}
-		}
+		    // Update inspector panel if mouse is hovering over a hex
+		    if (simState.lastHoveredHexKey) {
+			    try {
+				    const [q_str, r_str] = simState.lastHoveredHexKey.split(',');
+				    const q = parseInt(q_str, 10);
+				    const r = parseInt(r_str, 10);
+				    // The inspector needs the raw data source for the step that was JUST processed
+				    const stateSource = simState.optimizedHistoryFrames.get(simState.simulationStepCount - 1) || simState;
+				    updateHoverInfoPanel(q, r, stateSource);
+			    } catch (e) {
+				    console.error("Error auto-updating hover panel:", e);
+				    simState.lastHoveredHexKey = null; // Reset on error
+			    }
+		    }
+        }
 		
 		// --- Clear Per-Step Trackers (before calculations for the current step) ---
 		simState.activeFiringsThisStep.clear();
@@ -5617,19 +5648,12 @@ async function runSimulationStep() {
 		if (renderRate > 1 && filteredSteps.length > 0) {
 			const resultSteps = [];
 			const lastStep = filteredSteps[filteredSteps.length - 1];
-			let nextTarget = fromStep;
 			
-			for (let i = 0; i < filteredSteps.length; i++) {
-				const s = filteredSteps[i];
-				if (s >= nextTarget) {
-					resultSteps.push(s);
-					while (nextTarget <= s) {
-						nextTarget += renderRate;
-					}
-				}
+			for (let i = 0; i < filteredSteps.length; i += renderRate) {
+				resultSteps.push(filteredSteps[i]);
 			}
 			
-			if (resultSteps[resultSteps.length - 1] !== lastStep) {
+			if (resultSteps.length > 0 && resultSteps[resultSteps.length - 1] !== lastStep) {
 				resultSteps.push(lastStep);
 			}
 			filteredSteps = resultSteps;
@@ -5797,6 +5821,10 @@ async function runSimulationStep() {
 
 
 	async function showEndOfSimulationReport(outcomeReason) {
+        if (simState.realTimeStartTime) {
+            simState.realTimeElapsedMs += performance.now() - simState.realTimeStartTime;
+            simState.realTimeStartTime = null;
+        }
 		// Automatically offload all remaining RAM data to IndexedDB at the end of the simulation
 		if (simState.config.historyEnabled) {
 			await offloadHistoryToDB();
@@ -5848,6 +5876,25 @@ async function runSimulationStep() {
 		reportTotalCPRGConverted.textContent = simState.totalCPRGConverted.toLocaleString(undefined, {
 			maximumFractionDigits: 0
 		});
+
+        const reportCalcTimeElem = document.getElementById('reportCalculationTime');
+        if (reportCalcTimeElem) {
+            const ms = simState.realTimeElapsedMs;
+            if (ms < 1000) {
+                reportCalcTimeElem.textContent = `${ms.toFixed(0)} ms`;
+            } else if (ms < 60000) {
+                reportCalcTimeElem.textContent = `${(ms / 1000).toFixed(2)} s`;
+            } else if (ms < 3600000) {
+                const minutes = Math.floor(ms / 60000);
+                const seconds = ((ms % 60000) / 1000).toFixed(0);
+                reportCalcTimeElem.textContent = `${minutes} m ${seconds} s`;
+            } else {
+                const hours = Math.floor(ms / 3600000);
+                const minutes = Math.floor((ms % 3600000) / 60000);
+                const seconds = ((ms % 60000) / 1000).toFixed(0);
+                reportCalcTimeElem.textContent = `${hours} h ${minutes} m ${seconds} s`;
+            }
+        }
 
 		// Control visibility of the "Load Arena State" button
 		if (simState.saveArenaStatesEnabled && simState.capturedArenaStatesTSV && simState.capturedArenaStatesTSV.length > 0) {
@@ -5960,7 +6007,8 @@ async function runSimulationStep() {
 		settingsContent += `Arena_Radius\t${simState.config.hexGridActualRadius}\n`;
 		settingsContent += `Simulation_Duration_Minutes\t${simState.config.simulationControl.totalSimulationMinutes}\n`;
 		settingsContent += `Simulation_Step_Delay_ms\t${simState.config.simulationControl.simulationSpeedMs}\n`;
-		settingsContent += `Simulation_Render_Rate_every_N_steps\t${simState.config.simulationControl.renderRate}\n`; // Add this line
+		settingsContent += `Simulation_Render_Rate_every_N_steps\t${simState.config.simulationControl.renderRate}\n`; 
+		settingsContent += `Simulation_History_Record_Rate\t${simState.config.historyRecordRate}\n`;
 		settingsContent += `Simulation_Seed\t${simulationSeedInput.value}\n`; 
 
 		settingsContent += `Arena_State_Export_Enabled\t${simState.saveArenaStatesEnabled}\n`;
@@ -8280,21 +8328,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Standard parameter processing (only if no sessionFileURL)
         console.log("No sessionFileURL found, processing other URL parameters...");
         let configModifiedByUrl = false;
-        
-		if (urlParams.has('preset')) {
-            const presetName = urlParams.get('preset');
-            applyPresetByName(presetName);
-            configModifiedByUrl = true;
-        }
+        let hasExplicitCellCounts = false;
 		
         urlParams.forEach((value, key) => {
-            const elementId = parameterToElementIdMap[key];
-            if (elementId) {
-                updateInputElement(elementId, value, true);
+            if (key === 'preset') {
+                applyPresetByName(value);
                 configModifiedByUrl = true;
-            } else if (key === 'settingsFileURL' || key === 'arenaFileURL' || key === 'cellsData') {
-                 // These will be handled below to ensure order, but mark as modified
-                 configModifiedByUrl = true;
+            } else {
+                const elementId = parameterToElementIdMap[key];
+                if (elementId) {
+                    updateInputElement(elementId, value, true);
+                    configModifiedByUrl = true;
+                    if (key.includes('Initial_Count')) hasExplicitCellCounts = true;
+                } else if (key === 'settingsFileURL' || key === 'arenaFileURL' || key === 'cellsData') {
+                     // These will be handled below to ensure order, but mark as modified
+                     configModifiedByUrl = true;
+                }
             }
         });
 
@@ -8330,6 +8379,29 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (configModifiedByUrl) {
             console.log("Finalizing UI state after processing URL parameters.");
+
+            if (!hasExplicitCellCounts && simState.activePresetConfig && simState.activePresetConfig.group && simState.activePresetConfig.group !== 'custom') {
+                const currentRadius = parseInt(arenaGridRadiusInput.value, 10);
+                if (!isNaN(currentRadius)) {
+                    // Update the active preset config to use the final parsed radius
+                    simState.activePresetConfig.brArenaRadius = currentRadius;
+                    simState.activePresetConfig.densityArenaRadius = currentRadius;
+                    simState.activePresetConfig.defenseArenaRadius = currentRadius;
+                    simState.activePresetConfig.movementArenaRadius = currentRadius;
+                    simState.activePresetConfig.preyToxinArenaRadius = currentRadius;
+                    simState.activePresetConfig.titfortatArenaRadius = currentRadius;
+                    simState.activePresetConfig.contactKinArenaRadius = currentRadius;
+                    simState.activePresetConfig.capsuleArenaRadius = currentRadius;
+                    simState.activePresetConfig.sensitivityArenaRadius = currentRadius;
+                    simState.activePresetConfig.attackerQSArenaRadius = currentRadius;
+                    simState.activePresetConfig.predationArenaRadius = currentRadius;
+                }
+                const presetLogicHandler = AppConfig.presetLogic[simState.activePresetConfig.group]?.handler;
+                if (presetLogicHandler) {
+                    // Re-run handler math to adjust cell counts to the new radius without overwriting other URL params
+                    presetLogicHandler(simState.activePresetConfig);
+                }
+            }
             updateConfigFromUI(true);
 			simState.remainingCPRGSubstrate = simState.config.cprg.initialSubstrate;
 

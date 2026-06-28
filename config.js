@@ -1,4 +1,4 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.0 (27.6.2026)
+// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.1 (28.6.2026)
 // Copyright (c) 2025 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
@@ -30,6 +30,7 @@ const AppConfig = {
 		"Simulation_Duration_Minutes": 600,
 		"Simulation_Step_Delay_ms": 50,
 		"Simulation_Render_Rate_every_N_steps": 1,
+		"Simulation_History_Record_Rate": 1,
 		"Arena_State_Export_Enabled": true,
 		"Full_State_History_Enabled": true,
 		"Image_Export_Enabled": false,
