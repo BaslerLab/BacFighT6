@@ -3169,8 +3169,8 @@ function updateTimeTravelSlider() {
 
         // Get the min and max step numbers from the Map keys
         const allKeys = [...simState.optimizedHistoryFrames.keys()];
-        const minStep = Math.min(...allKeys);
-        const maxStep = Math.max(...allKeys);
+        const minStep = allKeys.length > 0 ? allKeys.reduce((a, b) => a < b ? a : b) : 0;
+        const maxStep = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
         slider.min = minStep;
         slider.max = maxStep;
         
@@ -3244,7 +3244,7 @@ async function handleTimeTravelScrub(event) {
     }
    
     const allKeys = [...simState.optimizedHistoryFrames.keys()];
-    const maxStep = Math.max(...allKeys);
+    const maxStep = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
     const isAtEnd = (stepIndex >= maxStep);
 
     simState.isScrubbing = !isAtEnd;
@@ -3271,9 +3271,9 @@ function playHistory() {
     if (slider) {
         const currentValue = parseInt(slider.value, 10);
         const allKeys = [...simState.optimizedHistoryFrames.keys()];
-        const maxStep = Math.max(...allKeys);
+        const maxStep = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
         if (currentValue >= maxStep) {
-            slider.value = Math.min(...allKeys);
+            slider.value = allKeys.length > 0 ? allKeys.reduce((a, b) => a < b ? a : b) : 0;
             slider.dispatchEvent(new Event('input', { bubbles: true }));
         }
     }
@@ -5895,15 +5895,23 @@ async function runSimulationStep() {
 	function displayGraph() {
 		const chartCanvasCtx = document.getElementById('simulationChartCanvas').getContext('2d');
 		if (simulationChart) simulationChart.destroy(); 
-		const labels = simState.historicalData.map(data => data.time);
+		
+		let dataToGraph = simState.historicalData;
+		const MAX_POINTS = 5000;
+		if (dataToGraph.length > MAX_POINTS) {
+			const step = Math.ceil(dataToGraph.length / MAX_POINTS);
+			dataToGraph = dataToGraph.filter((_, index) => index % step === 0 || index === dataToGraph.length - 1);
+		}
+
+		const labels = dataToGraph.map(data => data.time);
 		const datasets = [
-			{ label: 'Live Attackers', data: simState.historicalData.map(data => data.liveAttackers), borderColor: ATTACKER_COLOR.replace('0.9', '1'), backgroundColor: ATTACKER_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
-			{ label: 'Live Prey', data: simState.historicalData.map(data => data.livePrey), borderColor: PREY_COLOR.replace('0.9', '1'), backgroundColor: PREY_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
-			{ label: 'Live Defenders', data: simState.historicalData.map(data => data.liveDefenders), borderColor: DEFENDER_COLOR.replace('0.9', '1'), backgroundColor: DEFENDER_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
-			{ label: 'Dead/Lysing Attackers', data: simState.historicalData.map(data => data.deadLysingAttackers), borderColor: 'rgba(120, 20, 20, 1)', backgroundColor: 'rgba(120, 20, 20, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
-			{ label: 'Dead/Lysing Prey', data: simState.historicalData.map(data => data.deadLysingPrey), borderColor: 'rgba(20, 20, 120, 1)', backgroundColor: 'rgba(20, 20, 120, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
-			{ label: 'Dead/Lysing Defenders', data: simState.historicalData.map(data => data.deadLysingDefenders || 0), borderColor: 'rgba(200, 90, 10, 1)', backgroundColor: 'rgba(200, 90, 10, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
-			{ label: 'CPRG Converted', data: simState.historicalData.map(data => data.cprgConverted), borderColor: 'rgba(219, 39, 119, 1)', backgroundColor: 'rgba(219, 39, 119, 0.2)', tension: 0.1, yAxisID: 'yCPRG' }
+			{ label: 'Live Attackers', data: dataToGraph.map(data => data.liveAttackers), borderColor: ATTACKER_COLOR.replace('0.9', '1'), backgroundColor: ATTACKER_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
+			{ label: 'Live Prey', data: dataToGraph.map(data => data.livePrey), borderColor: PREY_COLOR.replace('0.9', '1'), backgroundColor: PREY_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
+			{ label: 'Live Defenders', data: dataToGraph.map(data => data.liveDefenders), borderColor: DEFENDER_COLOR.replace('0.9', '1'), backgroundColor: DEFENDER_COLOR.replace('0.9', '0.2'), tension: 0.1, yAxisID: 'yCellCounts' },
+			{ label: 'Dead/Lysing Attackers', data: dataToGraph.map(data => data.deadLysingAttackers), borderColor: 'rgba(120, 20, 20, 1)', backgroundColor: 'rgba(120, 20, 20, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
+			{ label: 'Dead/Lysing Prey', data: dataToGraph.map(data => data.deadLysingPrey), borderColor: 'rgba(20, 20, 120, 1)', backgroundColor: 'rgba(20, 20, 120, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
+			{ label: 'Dead/Lysing Defenders', data: dataToGraph.map(data => data.deadLysingDefenders || 0), borderColor: 'rgba(200, 90, 10, 1)', backgroundColor: 'rgba(200, 90, 10, 0.2)', tension: 0.1, yAxisID: 'yCellCounts', hidden: true },
+			{ label: 'CPRG Converted', data: dataToGraph.map(data => data.cprgConverted), borderColor: 'rgba(219, 39, 119, 1)', backgroundColor: 'rgba(219, 39, 119, 0.2)', tension: 0.1, yAxisID: 'yCPRG' }
 		];
 		simulationChart = new Chart(chartCanvasCtx, {
 			type: 'line', data: { labels: labels, datasets: datasets },
@@ -5924,14 +5932,16 @@ async function runSimulationStep() {
 			return;
 		}
 
-		let tsvContent = ""; 
+		const lines = [];
 		const headers = ['Time', 'LiveAttackers', 'LivePrey', 'LiveDefenders', 'DeadLysingAttackers', 'DeadLysingPrey', 'DeadLysingDefenders', 'CumulativeFirings', 'CumulativeAttKilled', 'CumulativePreyKilled', 'CumulativeDefKilled', 'CumulativeAttLysed', 'CumulativePreyLysed', 'CumulativeDefLysed', 'CPRGConverted'];
-		tsvContent += headers.join("\t") + "\n"; 
+		lines.push(headers.join("\t")); 
 
-		simState.historicalData.forEach(row => {
+		for (const row of simState.historicalData) {
 			const values = [ row.time, row.liveAttackers, row.livePrey, row.liveDefenders, row.deadLysingAttackers, row.deadLysingPrey, row.deadLysingDefenders, row.firings, row.killedAttackers, row.killedPrey, row.killedDefenders, row.lysedAttackers, row.lysedPrey, row.lysedDefenders, row.cprgConverted ];
-			tsvContent += values.map(val => (val !== undefined && val !== null) ? val : '').join("\t") + "\n"; 
-		});
+			lines.push(values.map(val => (val !== undefined && val !== null) ? val : '').join("\t")); 
+		}
+
+		const tsvContent = lines.join("\n") + "\n";
 
 		const blob = new Blob([tsvContent], { type: 'text/tab-separated-values;charset=utf-8;' }); 
 
@@ -7317,7 +7327,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
         
         // Find the very last step in our newly merged history to display
         const allKeys = [...simState.optimizedHistoryFrames.keys()];
-        const lastStepKey = Math.max(...allKeys);
+        const lastStepKey = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
         const lastOptimizedState = await getHistoryFrame(lastStepKey);
 
         if (lastOptimizedState) {
@@ -7973,7 +7983,7 @@ async function handleCanvasHover(event) {
         stateSourceForInspector = await getHistoryFrame(stepIndex);
     } else if (simState.isRunning && simState.optimizedHistoryFrames.size > 0) {
         const allKeys = [...simState.optimizedHistoryFrames.keys()];
-        const lastStepKey = Math.max(...allKeys);
+        const lastStepKey = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
         stateSourceForInspector = await getHistoryFrame(lastStepKey);
     }
     
