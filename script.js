@@ -4397,6 +4397,9 @@ function rehydrateOptimizedStep(inputObject) {
 		totalCPRGConverted: sourceForState.totalCPRGConverted,
 		remainingCPRGSubstrate: sourceForState.remainingCPRGSubstrate,
 		totalActiveLacZReleased: sourceForState.totalActiveLacZReleased,
+        firingsThisStep: sourceForState.firingsThisStep || 0,
+        killedThisStep: sourceForState.killedThisStep ? { ...sourceForState.killedThisStep } : { attacker: 0, prey: 0, defender: 0 },
+        lysedThisStep: sourceForState.lysedThisStep ? { ...sourceForState.lysedThisStep } : { attacker: 0, prey: 0, defender: 0 },
 		cells: rehydratedCells,
 
 		// --- This simplified logic now correctly handles all maps from all sources ---
