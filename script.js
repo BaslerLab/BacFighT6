@@ -1,4 +1,4 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.1 (28.6.2026) - optimized CLI ver 1
+// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.2 (29.6.2026) - optimized CLI ver 2
 // Copyright (c) 2025 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
@@ -547,9 +547,95 @@
 
 	let rng; // This will hold our PRNG instance
 
+	// --- Optimized Struct-of-Arrays Wrappers ---
+	class CellMap extends Map {
+		constructor(radius) {
+			super();
+			this.radius = radius || 0;
+			this.width = (this.radius * 2) + 1;
+			this.maxCells = this.width * this.width;
+			this.grid = new Array(this.maxCells);
+		}
+		getIndex(q, r) { if (q < -this.radius || q > this.radius || r < -this.radius || r > this.radius) return -1; return (q + this.radius) * this.width + (r + this.radius); }
+		clear() {
+			super.clear();
+			this.grid = new Array(this.maxCells);
+		}
+		has(key) {
+			const [q, r] = key.split(',').map(Number);
+			const idx = this.getIndex(q, r);
+			return idx >= 0 && idx < this.maxCells && this.grid[idx] !== undefined;
+		}
+		get(key) {
+			const [q, r] = key.split(',').map(Number);
+			const idx = this.getIndex(q, r);
+			if (idx >= 0 && idx < this.maxCells) return this.grid[idx];
+			return undefined;
+		}
+		set(key, cell) {
+			const idx = this.getIndex(cell.q, cell.r);
+			if (idx < 0 || idx >= this.maxCells) return this;
+			this.grid[idx] = cell;
+			super.set(key, cell);
+			return this;
+		}
+		delete(key) {
+			const [q, r] = key.split(',').map(Number);
+			const idx = this.getIndex(q, r);
+			if (idx >= 0 && idx < this.maxCells && this.grid[idx] !== undefined) {
+				this.grid[idx] = undefined;
+				super.delete(key);
+				return true;
+			}
+			return false;
+		}
+		compact() {}
+	}
+
+	class FloatGrid {
+		constructor(radius) {
+			this.radius = radius || 0;
+			this.width = (this.radius * 2) + 1;
+			this.maxCells = this.width * this.width;
+			this.grid = new Float64Array(this.maxCells);
+		}
+		getIndex(q, r) { if (q < -this.radius || q > this.radius || r < -this.radius || r > this.radius) return -1; return (q + this.radius) * this.width + (r + this.radius); }
+		clear() { this.grid.fill(0); }
+		has(key) { const [q, r] = key.split(',').map(Number); const idx = this.getIndex(q, r); return idx >= 0 && idx < this.maxCells; }
+		get(key) {
+			const [q, r] = key.split(',').map(Number);
+			const idx = this.getIndex(q, r);
+			return (idx >= 0 && idx < this.maxCells) ? this.grid[idx] : 0;
+		}
+		set(key, value) {
+			const [q, r] = key.split(',').map(Number);
+			const idx = this.getIndex(q, r);
+			if (idx >= 0 && idx < this.maxCells) this.grid[idx] = value;
+			return this;
+		}
+		forEach(callback) {
+			// This is very slow, but maintains compatibility for drawing/exports
+			for (let q = -this.radius; q <= this.radius; q++) {
+				const rMin = Math.max(-this.radius, -q - this.radius);
+				const rMax = Math.min(this.radius, -q + this.radius);
+				for (let r = rMin; r <= rMax; r++) {
+					const idx = this.getIndex(q, r);
+					const val = this.grid[idx];
+					if (val > 0) callback(val, `${q},${r}`, this);
+				}
+			}
+		}
+		entries() {
+			const entriesArr = [];
+			this.forEach((val, key) => entriesArr.push([key, val]));
+			return entriesArr;
+		}
+		[Symbol.iterator]() { return this.entries()[Symbol.iterator](); }
+	}
+
 	// --- Simulation State ---
 	let simState = {
-		cells: new Map(),
+		cells: new CellMap(0),
 		nextCellId: 0,
 		isInitialized: false,
 		isRunning: false,
@@ -573,10 +659,10 @@
 		offsetX: 0,
 		offsetY: 0,
 		activeFiringsThisStep: new Map(),
-		attackerAiGrid: new Map(),
-		preyAiGrid: new Map(),
-		preyToxinNLGrid: new Map(),
-		preyToxinLGrid: new Map(),
+		attackerAiGrid: new FloatGrid(0),
+		preyAiGrid: new FloatGrid(0),
+		preyToxinNLGrid: new FloatGrid(0),
+		preyToxinLGrid: new FloatGrid(0),
 		lastHoveredHexKey: null, // To store the 'q,r' key of the last valid hex hovered
 		firingsThisStep: 0,
 		killedThisStep: { attacker: 0, prey: 0, defender: 0 },
@@ -614,6 +700,7 @@
 	};
 
 	let neighborCache = new Map();
+	let neighborCacheIdx = null;
 	let pixelCoordinatesCache = new Map();
 	let mainEmptyGridCanvas = null;
 	let exportEmptyGridCanvas = null;
@@ -1099,14 +1186,39 @@
 		return await db.getArenaState(stepNumber);
 	}
 
+	function ensureDataStructuresSize() {
+		const rad = simState.config.hexGridActualRadius;
+		if (simState.cells.radius !== rad) {
+			const newCellMap = new CellMap(rad);
+			simState.cells.forEach(cell => {
+				if (isWithinHexBounds(cell.q, cell.r, rad)) {
+					newCellMap.set(cell.key, cell);
+				}
+			});
+			simState.cells = newCellMap;
+			simState.attackerAiGrid = new FloatGrid(rad);
+			simState.preyAiGrid = new FloatGrid(rad);
+			simState.preyToxinNLGrid = new FloatGrid(rad);
+			simState.preyToxinLGrid = new FloatGrid(rad);
+			rebuildNeighborCache(rad);
+		}
+	}
+
 	function rebuildNeighborCache(radius) {
 		neighborCache.clear();
+		const width = (radius * 2) + 1;
+		const maxCells = width * width;
+		neighborCacheIdx = new Int32Array(maxCells * 6);
+		neighborCacheIdx.fill(-1);
+
 		for (let q = -radius; q <= radius; q++) {
 			const rMin = Math.max(-radius, -q - radius);
 			const rMax = Math.min(radius, -q + radius);
 			for (let r = rMin; r <= rMax; r++) {
 				const key = `${q},${r}`;
 				const neighbors = [];
+				const idx = (q + radius) * width + (r + radius);
+
 				for (let i = 0; i < AXIAL_DIRECTIONS.length; i++) {
 					const dir = AXIAL_DIRECTIONS[i];
 					const nq = q + dir.q;
@@ -1120,6 +1232,10 @@
 						directionIndex: i,
 						isValid: isValid
 					});
+					
+					if (isValid) {
+						neighborCacheIdx[idx * 6 + i] = (nq + radius) * width + (nr + radius);
+					}
 				}
 				neighborCache.set(key, neighbors);
 			}
@@ -1384,7 +1500,7 @@
 			}
 			simState.rngDrawCount++;
 			// 3. Call the original, private function and return its value
-			return privateRng();
+			let val = privateRng(); return val;
 		};
 
 		// 4. Reset the draw count and update the UI
@@ -2357,16 +2473,17 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 		const db = await getDB();
 		await db.clearAll();
 
-		// 3. Clear all simulation data (you can copy this block from your existing initializeBlankSlate)
-		simState.cells.clear();
+		// 3. Clear all simulation data
+		const currentRadius = simState.config ? simState.config.hexGridActualRadius : 100;
+		simState.cells = new CellMap(currentRadius);
 		simState.nextCellId = 0;
 		simState.simulationStepCount = 0;
 		simState.activeFiringsThisStep.clear();
 		simState.firingsThisStep = 0;
-		simState.attackerAiGrid.clear();
-		simState.preyAiGrid.clear();
-		simState.preyToxinNLGrid.clear();
-		simState.preyToxinLGrid.clear();
+		simState.attackerAiGrid = new FloatGrid(currentRadius);
+		simState.preyAiGrid = new FloatGrid(currentRadius);
+		simState.preyToxinNLGrid = new FloatGrid(currentRadius);
+		simState.preyToxinLGrid = new FloatGrid(currentRadius);
 		simState.killedThisStep = { attacker: 0, prey: 0, defender: 0 };
 		simState.lysedThisStep = { attacker: 0, prey: 0, defender: 0 };
 		simState.cumulativeFirings = 0;
@@ -3505,6 +3622,7 @@ async function restoreStateForResume() {
 
 		updateConfigFromUI(false); 
 		simState.cells.clear(); simState.nextCellId = 0; 
+		ensureDataStructuresSize();
 		populateCellsRandomly(); 
 		simState.isInitialized = false; 
 		drawGrid(); updateStats(); updateButtonStatesAndUI();
@@ -3750,6 +3868,7 @@ stopButton.addEventListener('click', () => {
 		// This new logic redraws the arena without clearing cells.
 		// 1. Read the new radius value from the UI.
 		updateConfigFromUI(true);
+		ensureDataStructuresSize();
 
 		// 2. Recalculate the canvas and hexagon dimensions based on the new radius and rebuild caches.
 		updateMainCanvasSizing();
@@ -4274,6 +4393,7 @@ stopButton.addEventListener('click', () => {
 		const hasPrey = simState.config.prey.initialCount > 0;
 		const hasDefenders = simState.config.defender.initialCount > 0;
 		if (hasAttackers || hasPrey || hasDefenders) {
+			ensureDataStructuresSize();
 			populateCellsRandomly(); 
 			simState.isInitialized = true;
 		} else {
@@ -4410,122 +4530,83 @@ function rehydrateOptimizedStep(inputObject) {
 		activeFiringsThisStep: new Map(sourceForState.activeFiringsThisStep || [])
 	};
 }
-function updateAiGrid(currentAiGrid, qsConfig, allCells, gridRadius, isToxin = false) {
+
+function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin = false) {
     if (qsConfig.diffusionRate <= 0 && qsConfig.degradationRate <= 0) {
         return currentAiGrid; // Skip calculations if there's nothing to do
     }
 
-    const nextAiGrid = new Map();
-    const keysToProcess = new Set();
+    const nextAiGrid = new FloatGrid(gridRadius);
+    const currArr = currentAiGrid.grid;
+    const nextArr = nextAiGrid.grid;
+    const cellsArr = allCellsMap.grid;
+    const length = currArr.length;
 
-    // Collect all hexes that have AI or are neighbors of hexes with AI
-    currentAiGrid.forEach((value, key) => {
-        if (value > 1e-6) {
-            keysToProcess.add(key);
-            const cachedNeighbors = neighborCache.get(key);
-            if (cachedNeighbors) {
-                const len = cachedNeighbors.length;
-                for (let i = 0; i < len; i++) {
-                    const neighbor = cachedNeighbors[i];
-                    if (neighbor.isValid) {
-                        keysToProcess.add(neighbor.key);
-                    }
-                }
-            } else {
-                // Fallback if not in cache (should not happen, but safe)
-                const [q_str, r_str] = key.split(',');
-                const q = parseInt(q_str);
-                const r = parseInt(r_str);
-                const neighbors = getNeighborInfos(q, r, new Map());
-                for (const neighbor of neighbors) {
-                    if (isWithinHexBounds(neighbor.q, neighbor.r, gridRadius)) {
-                        keysToProcess.add(`${neighbor.q},${neighbor.r}`);
-                    }
+    const diffRate = qsConfig.diffusionRate;
+    const degRate = qsConfig.degradationRate;
+
+    for (let i = 0; i < length; i++) {
+        let C_key_old = currArr[i];
+        const cell = cellsArr[i];
+
+        // Barriers block diffusion and hold no AI
+        if (cell !== undefined && cell.type === 'barrier') {
+            continue; 
+        }
+
+        // Optimization: skip empty regions completely to save CPU
+        if (C_key_old < 1e-6 && cell === undefined) {
+            let hasNeighborSource = false;
+            for (let dir = 0; dir < 6; dir++) {
+                const nIndex = neighborCacheIdx[i * 6 + dir];
+                if (nIndex !== -1 && currArr[nIndex] > 1e-6) {
+                    hasNeighborSource = true;
+                    break;
                 }
             }
-        }
-    });
-
-    keysToProcess.forEach(key => {
-        const currentCell = allCells.get(key);
-        if (currentCell && currentCell.type === 'barrier') {
-            return; // Barriers block diffusion and hold no AI
+            if (!hasNeighborSource) {
+                continue;
+            }
         }
 
-        let C_key_old = currentAiGrid.get(key) || 0;
         let netChangeForKey = 0;
-        const cachedNeighbors = neighborCache.get(key);
+        for (let dir = 0; dir < 6; dir++) {
+            const nIndex = neighborCacheIdx[i * 6 + dir];
+            let C_neighbor_old = 0;
+            let isNeighborBlocked = false;
 
-        if (cachedNeighbors) {
-            const len = cachedNeighbors.length;
-            for (let i = 0; i < len; i++) {
-                const neighbor = cachedNeighbors[i];
-                let C_neighbor_old = 0;
-                let isNeighborBlocked = false;
-
-                if (!neighbor.isValid) {
+            if (nIndex === -1) {
+                isNeighborBlocked = true;
+            } else {
+                const neighborCell = cellsArr[nIndex];
+                if (neighborCell !== undefined && neighborCell.type === 'barrier') {
                     isNeighborBlocked = true;
                 } else {
-                    const neighborCell = allCells.get(neighbor.key);
-                    if (neighborCell && neighborCell.type === 'barrier') {
-                        isNeighborBlocked = true;
-                    } else {
-                        C_neighbor_old = currentAiGrid.get(neighbor.key) || 0;
-                    }
-                }
-
-                if (!isNeighborBlocked) {
-                    netChangeForKey += qsConfig.diffusionRate * (C_neighbor_old - C_key_old);
+                    C_neighbor_old = currArr[nIndex];
                 }
             }
-        } else {
-            // Fallback if not in cache
-            const [q_str, r_str] = key.split(',');
-            const q = parseInt(q_str);
-            const r = parseInt(r_str);
-            const neighbors = getNeighborInfos(q, r, allCells);
 
-            for (const neighbor of neighbors) {
-                let C_neighbor_old = 0;
-                let isNeighborBlocked = false;
-
-                if (!isWithinHexBounds(neighbor.q, neighbor.r, gridRadius)) {
-                    isNeighborBlocked = true;
-                } else {
-                    const neighborCell = neighbor.cell;
-                    if (neighborCell && neighborCell.type === 'barrier') {
-                        isNeighborBlocked = true;
-                    } else {
-                        C_neighbor_old = currentAiGrid.get(`${neighbor.q},${neighbor.r}`) || 0;
-                    }
-                }
-
-                if (!isNeighborBlocked) {
-                    netChangeForKey += qsConfig.diffusionRate * (C_neighbor_old - C_key_old);
-                }
+            if (!isNeighborBlocked) {
+                netChangeForKey += diffRate * (C_neighbor_old - C_key_old);
             }
         }
 
         let newConcentration = C_key_old + netChangeForKey;
-        newConcentration *= (1 - qsConfig.degradationRate);
+        newConcentration *= (1 - degRate);
 
-        let finalConcentration;
+        let finalConcentration = 0;
         if (isToxin) {
-            if (newConcentration < 0.01) {
-                finalConcentration = 0;
-            } else {
+            if (newConcentration >= 0.01) {
                 finalConcentration = Math.round(newConcentration * 1e5) / 1e5;
             }
         } else {
             finalConcentration = Math.round(newConcentration * 1e5) / 1e5;
         }
 
-        // We use the rounded value for the check and for storage.
-        if (finalConcentration > 0) { // Check against 0 is fine now
-            nextAiGrid.set(key, finalConcentration);
+        if (finalConcentration > 0) {
+            nextArr[i] = finalConcentration;
         }
-
-    });
+    }
 
     return nextAiGrid;
 }
@@ -4554,6 +4635,17 @@ async function runSimulationStep() {
         if (simState.lastRngCounts.length > 2) {
             simState.lastRngCounts.shift(); // Keep only the last two counts
         }
+
+        if (simState.saveArenaStatesEnabled && simState.config.history.interval > 0 && 
+			(simState.simulationStepCount % simState.config.history.interval === 0 || simState.simulationStepCount === simState.config.duration)) {
+			// This will likely need to be async or push to a queue to avoid blocking
+			recordArenaStateForExport();
+		}
+
+		// Compact the CellMap queue to prevent iteration slowdown from tombstones
+		if (simState.cells.compact) {
+			simState.cells.compact();
+		}
 
 
 		const isRecordStep = (simState.simulationStepCount % (simState.config.historyRecordRate || 1) === 0);
@@ -4715,7 +4807,7 @@ async function runSimulationStep() {
 
 
 		// --- Perform Calculations for State Transition (from current simState.simulationStepCount to next) ---
-		let newCellsWorkingCopy = new Map(simState.cells);
+		let newCellsWorkingCopy = simState.cells;
 		// Remove effectively gone cells and decrement cooldowns on the remaining ones (Lysis can happen here, lacZ released)
 		for (const [key, cell] of newCellsWorkingCopy) {
 			if (cell.isEffectivelyGone) {
@@ -8417,6 +8509,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 				if (totalRequested > 0) {
 					// Apply the seed from the URL or the preset default
 					initializeSeededRNG(simulationSeedInput.value);
+					ensureDataStructuresSize();
 					populateCellsRandomly();
 					simState.isInitialized = true;
 				}
