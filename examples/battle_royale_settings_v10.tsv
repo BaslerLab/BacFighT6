@@ -3,6 +3,7 @@ Arena_Radius	50
 Simulation_Duration_Minutes	20000
 Simulation_Step_Delay_ms	0
 Simulation_Render_Rate_every_N_steps	1000
+Simulation_History_Record_Rate	100
 Simulation_Seed	42
 Arena_State_Export_Enabled	false
 Full_State_History_Enabled	true
