@@ -1,4 +1,4 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.2 (29.6.2026) - optimized CLI ver 2
+// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.3 (4.7.2026) - optimized CLI ver 3
 // Copyright (c) 2025 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
@@ -562,12 +562,12 @@
 			this.grid = new Array(this.maxCells);
 		}
 		has(key) {
-			const [q, r] = key.split(',').map(Number);
-			const idx = this.getIndex(q, r);
-			return idx >= 0 && idx < this.maxCells && this.grid[idx] !== undefined;
+			return super.has(key);
 		}
 		get(key) {
-			const [q, r] = key.split(',').map(Number);
+			return super.get(key);
+		}
+		getByCoords(q, r) {
 			const idx = this.getIndex(q, r);
 			if (idx >= 0 && idx < this.maxCells) return this.grid[idx];
 			return undefined;
@@ -601,16 +601,25 @@
 		}
 		getIndex(q, r) { if (q < -this.radius || q > this.radius || r < -this.radius || r > this.radius) return -1; return (q + this.radius) * this.width + (r + this.radius); }
 		clear() { this.grid.fill(0); }
-		has(key) { const [q, r] = key.split(',').map(Number); const idx = this.getIndex(q, r); return idx >= 0 && idx < this.maxCells; }
+		_fastIndex(key) {
+			const comma = key.indexOf(',');
+			const q = +(key.slice(0, comma));
+			const r = +(key.slice(comma + 1));
+			return this.getIndex(q, r);
+		}
+		has(key) {
+			const idx = this._fastIndex(key);
+			return idx >= 0 && idx < this.maxCells;
+		}
 		get(key) {
-			const [q, r] = key.split(',').map(Number);
-			const idx = this.getIndex(q, r);
+			const idx = this._fastIndex(key);
 			return (idx >= 0 && idx < this.maxCells) ? this.grid[idx] : 0;
 		}
 		set(key, value) {
-			const [q, r] = key.split(',').map(Number);
-			const idx = this.getIndex(q, r);
-			if (idx >= 0 && idx < this.maxCells) this.grid[idx] = value;
+			const idx = this._fastIndex(key);
+			if (idx >= 0 && idx < this.maxCells) {
+				this.grid[idx] = value;
+			}
 			return this;
 		}
 		forEach(callback) {
@@ -2585,35 +2594,49 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 	}
 
 	function getNeighborInfos(q, r, currentCellMap) {
-		const cacheKey = `${q},${r}`;
-		const cachedNeighbors = neighborCache.get(cacheKey);
-		if (!cachedNeighbors) {
-			const neighborDetails = [];
-			AXIAL_DIRECTIONS.forEach((dir, index) => {
+		// If it's a CellMap, use the ultra-fast direct coordinate lookup
+		if (typeof currentCellMap.getByCoords === 'function') {
+			const result = new Array(6);
+			for (let i = 0; i < 6; i++) {
+				const dir = AXIAL_DIRECTIONS[i];
 				const nq = q + dir.q;
 				const nr = r + dir.r;
-				const nKey = `${nq},${nr}`;
-				neighborDetails.push({
-					q: nq,
-					r: nr,
-					cell: currentCellMap.get(nKey),
-					direction: dir,
-					directionIndex: index
-				});
-			});
-			return neighborDetails;
+				result[i] = {
+					q: nq, r: nr,
+					cell: currentCellMap.getByCoords(nq, nr),
+					direction: dir, directionIndex: i
+				};
+			}
+			return result;
+		} 
+		
+		// Fallback: If it's a native Map (e.g. currentCellsSnapshotForActions), 
+		// reuse the pre-allocated strings from neighborCache to avoid memory churn.
+		const cacheKey = `${q},${r}`;
+		const cachedNeighbors = neighborCache.get(cacheKey);
+		if (cachedNeighbors) {
+			const result = new Array(6);
+			for (let i = 0; i < 6; i++) {
+				const n = cachedNeighbors[i];
+				result[i] = {
+					q: n.q, r: n.r,
+					cell: currentCellMap.get(n.key),
+					direction: n.direction, directionIndex: n.directionIndex
+				};
+			}
+			return result;
 		}
-
-		const len = cachedNeighbors.length;
-		const result = new Array(len);
-		for (let i = 0; i < len; i++) {
-			const n = cachedNeighbors[i];
+		
+		// Ultimate fallback if cache misses
+		const result = new Array(6);
+		for (let i = 0; i < 6; i++) {
+			const dir = AXIAL_DIRECTIONS[i];
+			const nq = q + dir.q;
+			const nr = r + dir.r;
 			result[i] = {
-				q: n.q,
-				r: n.r,
-				cell: currentCellMap.get(n.key),
-				direction: n.direction,
-				directionIndex: n.directionIndex
+				q: nq, r: nr,
+				cell: currentCellMap.get(`${nq},${nr}`),
+				direction: dir, directionIndex: i
 			};
 		}
 		return result;
@@ -2621,32 +2644,21 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 
 
 	function getEmptyValidNeighbors(q, r, currentCellMap) {
-		const cacheKey = `${q},${r}`;
-		const cachedNeighbors = neighborCache.get(cacheKey);
 		const emptyValidNeighbors = [];
-		if (!cachedNeighbors) {
-			const currentGridRadius = simState.config.hexGridActualRadius;
-			for (let i = 0; i < AXIAL_DIRECTIONS.length; i++) {
-				const dir = AXIAL_DIRECTIONS[i];
-				const nq = q + dir.q;
-				const nr = r + dir.r;
-				if (isWithinHexBounds(nq, nr, currentGridRadius)) {
-					const cell = currentCellMap.get(`${nq},${nr}`);
-					if (!cell || cell.isEffectivelyGone) {
-						emptyValidNeighbors.push({ q: nq, r: nr });
-					}
-				}
-			}
-			return emptyValidNeighbors;
-		}
-
-		const len = cachedNeighbors.length;
-		for (let i = 0; i < len; i++) {
-			const nInfo = cachedNeighbors[i];
-			if (nInfo.isValid) {
-				const cell = currentCellMap.get(nInfo.key);
+		const currentGridRadius = simState.config.hexGridActualRadius;
+		
+		// currentCellMap passed here is always newCellsWorkingCopy which is a CellMap
+		for (let i = 0; i < 6; i++) {
+			const dir = AXIAL_DIRECTIONS[i];
+			const nq = q + dir.q;
+			const nr = r + dir.r;
+			if (isWithinHexBounds(nq, nr, currentGridRadius)) {
+				const cell = typeof currentCellMap.getByCoords === 'function' ? 
+							 currentCellMap.getByCoords(nq, nr) : 
+							 currentCellMap.get(`${nq},${nr}`);
+							 
 				if (!cell || cell.isEffectivelyGone) {
-					emptyValidNeighbors.push({ q: nInfo.q, r: nInfo.r });
+					emptyValidNeighbors.push({ q: nq, r: nr });
 				}
 			}
 		}
@@ -4531,30 +4543,40 @@ function rehydrateOptimizedStep(inputObject) {
 	};
 }
 
+let _sharedNextAiGrid = null;
+
 function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin = false) {
     if (qsConfig.diffusionRate <= 0 && qsConfig.degradationRate <= 0) {
         return currentAiGrid; // Skip calculations if there's nothing to do
     }
 
-    const nextAiGrid = new FloatGrid(gridRadius);
+    if (!_sharedNextAiGrid || _sharedNextAiGrid.radius !== gridRadius) {
+        _sharedNextAiGrid = new FloatGrid(gridRadius);
+    }
+    
+    // We are going to write the results into _sharedNextAiGrid
     const currArr = currentAiGrid.grid;
-    const nextArr = nextAiGrid.grid;
-    const cellsArr = allCellsMap.grid;
+    const nextArr = _sharedNextAiGrid.grid;
+    // Fast path: use direct array if available
+    const cellsArr = typeof allCellsMap.getByCoords === 'function' ? allCellsMap.grid : undefined; 
     const length = currArr.length;
 
     const diffRate = qsConfig.diffusionRate;
     const degRate = qsConfig.degradationRate;
 
+    // Fast clear of the next array buffer
+    nextArr.fill(0);
+
     for (let i = 0; i < length; i++) {
         let C_key_old = currArr[i];
-        const cell = cellsArr[i];
+        
+        // Match original script.js exactly
+        const cell = cellsArr ? cellsArr[i] : undefined;
 
-        // Barriers block diffusion and hold no AI
-        if (cell !== undefined && cell.type === 'barrier') {
+        if (cell !== undefined && cell !== null && cell.type === 'barrier') {
             continue; 
         }
 
-        // Optimization: skip empty regions completely to save CPU
         if (C_key_old < 1e-6 && cell === undefined) {
             let hasNeighborSource = false;
             for (let dir = 0; dir < 6; dir++) {
@@ -4564,9 +4586,7 @@ function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin 
                     break;
                 }
             }
-            if (!hasNeighborSource) {
-                continue;
-            }
+            if (!hasNeighborSource) continue;
         }
 
         let netChangeForKey = 0;
@@ -4578,8 +4598,8 @@ function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin 
             if (nIndex === -1) {
                 isNeighborBlocked = true;
             } else {
-                const neighborCell = cellsArr[nIndex];
-                if (neighborCell !== undefined && neighborCell.type === 'barrier') {
+                const neighborCell = cellsArr ? cellsArr[nIndex] : undefined;
+                if (neighborCell !== undefined && neighborCell !== null && neighborCell.type === 'barrier') {
                     isNeighborBlocked = true;
                 } else {
                     C_neighbor_old = currArr[nIndex];
@@ -4608,7 +4628,11 @@ function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin 
         }
     }
 
-    return nextAiGrid;
+    // --- DOUBLE BUFFERING ---
+    // Instead of creating a new FloatGrid, we just copy the values directly
+    // This allows us to avoid object creation while retaining exact reference behavior
+    currentAiGrid.grid.set(_sharedNextAiGrid.grid);
+    return currentAiGrid;
 }
 
 function rehydrateCells(plainCellMap) {
@@ -8242,7 +8266,7 @@ async function handleCanvasHover(event) {
 
 document.getElementById('saveAllArchivesButton').addEventListener('click', handleSaveAllData);
 
-document.addEventListener('DOMContentLoaded', async () => {
+async function initializeSimulationCore() {
     // --- Step 1: Initial UI & State Setup ---
     setupTooltips();
 
@@ -8532,4 +8556,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     switchCellParamsTab('attacker');
     setActivePresetGroup(`presetGroup${simState.activePresetConfig.group.charAt(0).toUpperCase() + simState.activePresetConfig.group.slice(1)}`);
     window.dispatchEvent(new Event('resize'));
-});	
+}
+
+document.addEventListener('DOMContentLoaded', initializeSimulationCore);
