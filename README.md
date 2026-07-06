@@ -1,6 +1,6 @@
 # BacFighT6: Simulation of T6SS-mediated Bacterial Interactions
 
-**Version:** 10.1 (28.6.2026)
+**Version:** 10.4 (6.7.2026)
 
 **Developed by:** Marek Basler (University of Basel, Biozentrum) with assistance from Gemini 2.5 - 3.5.
 
@@ -145,7 +145,8 @@ This panel features the main simulation parameters as well as advanced controls 
 * **Scrub Through History Slider:** This slider becomes active if 'Full State History' is enabled. When the simulation is paused, you can drag the slider (or use the step buttons/arrow keys) to view the state of the arena at any past time step.
 * **Step Back (◀) & Step Forward (▶) Buttons:** When paused, click these to step backward or forward through the history one step at a time, based on the current Render Rate.
 * **Play & Stop Autoplay Buttons:** When paused, click `Play` to automatically replay the simulation history forward step-by-step. The playback speed is controlled by the `Step Delay (ms)` setting. Click `Stop` to halt the autoplay.
-* **Resume Simulation from this State:** When scrubbing to a past point, this button becomes active. It is one of two ways to create a new timeline. Clicking it will discard all future history and immediately **start** the simulation from the selected point. Alternatively, you can simply start modifying the arena (e.g., placing a cell), which will also automatically branch the timeline, after which you can use the main "Start" or "One Step" buttons to proceed.
+* **Continue simulation:** When scrubbing to a past point, this button becomes active. It will discard all future history and immediately start the simulation from the selected point, while burning the random numbers to maintain exactly the same determinism as the original run.
+* **Start new branch:** Also active when scrubbing. This creates a divergent timeline by restarting the random number sequence from zero using the current seed. This guarantees the random choices will immediately differ from the original history. Alternatively, you can simply start modifying the arena (e.g., placing a cell), which will also automatically branch the timeline, after which you can use the main "Start" or "One Step" buttons to proceed.
 * **Import Session (.bft6):** Loads a complete, previously saved simulation session, including all settings and the full step-by-step history. During the import process, a **Stop & Save History Loaded** button is available. Clicking it terminates the file reading immediately, commits the loaded frames to the database, and sets the last successfully read step as the end of the history.
 * **Import Step (JSON):** Loads a complete simulation state from a previously exported JSON file. This overwrites all current settings and cell placements to perfectly replicate the conditions of the saved step. After importing, you can either resume the simulation to continue the original timeline, or click "New Seed" to branch off and run a new experiment from that exact starting point.
 * **Export Step (JSON):** Exports the complete state of the currently viewed time step (live or historical) into a single, human-readable JSON file. This file contains all settings, cell properties, AI grid concentrations, and the precise RNG state, making it ideal for debugging or for use with the "Import Step" feature.

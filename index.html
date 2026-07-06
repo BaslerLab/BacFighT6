@@ -33,7 +33,7 @@
                 </a>
             </div>
             <p class="text-xs md:text-sm text-gray-600 mt-1">
-                Visualizing and analysing attacker-prey-defender dynamics with advanced controls (ver. 10.1 - 28.6.2026). Developed by
+                Visualizing and analysing attacker-prey-defender dynamics with advanced controls (ver. 10.4 - 6.7.2026). Developed by
                 <a href="https://www.biozentrum.unibas.ch/basler" target="_blank" class="text-blue-500 hover:underline">Marek Basler</a> using Gemini 2.5 - 3.5.<br>
             </p>
         </header>
@@ -156,7 +156,10 @@
 							</div>
 							<div id="timeTravelDisplay" class="text-xs text-center text-gray-600 mt-1">No history</div>
 						</div>
-						<button id="resumeFromStateButton" title="Discards future history and resumes the simulation from the currently viewed point in time." class="w-full bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md disabled:opacity-50 disabled:cursor-not-allowed" disabled>Resume Simulation from this State</button>
+						<div class="flex gap-2 w-full">
+							<button id="resumeFromStateSyncButton" title="Simulation continues the current random number sequence" class="w-1/2 bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-2 rounded-lg shadow-md text-xs leading-tight disabled:opacity-50 disabled:cursor-not-allowed" disabled>Continue simulation</button>
+							<button id="resumeFromStateButton" title="Random number sequence is restarted with the current seed" class="w-1/2 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-2 rounded-lg shadow-md text-xs leading-tight disabled:opacity-50 disabled:cursor-not-allowed" disabled>Start new branch</button>
+						</div>
 						<button id="loadSessionButton" title="Load a full .bft6 session file, including history and settings." class="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md text-sm">Import Session (.bft6)</button>
 						<button id="cancelImportSessionButton" class="bg-red-500 hover:bg-red-600 text-white font-semibold py-1.5 px-3 rounded-lg shadow-md text-xs mt-2 w-full hidden">Stop &amp; Save History Loaded</button>
 						<div id="importSessionProgressContainer" class="w-full bg-gray-200 rounded-full h-2 mt-2 hidden">
