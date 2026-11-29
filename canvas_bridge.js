@@ -149,7 +149,8 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
         outputMp4Path
     );
 
-    const proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    const ffmpegBin = options.ffmpegPath || process.env.FFMPEG_PATH || 'ffmpeg';
+    const proc = spawn(ffmpegBin, args, { stdio: ['pipe', 'ignore', 'pipe'] });
     let stderrTail = '';
     let spawnError = null;
     let closed = false;
@@ -184,7 +185,7 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
 
     function buildError(prefix) {
         if (spawnError && spawnError.code === 'ENOENT') {
-            return new Error('ffmpeg binary not found in PATH. Install ffmpeg to enable MP4 video export.');
+            return new Error(`ffmpeg binary ("${ffmpegBin}") not found. Install ffmpeg (with libx264) on PATH or set FFMPEG_PATH to enable MP4 video export.`);
         }
         const detail = spawnError ? spawnError.message : `exit code ${exitCode}${exitSignal ? ` (${exitSignal})` : ''}`;
         return new Error(`${prefix}: ${detail}${stderrTail ? `\n${stderrTail.trim()}` : ''}`);

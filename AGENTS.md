@@ -30,11 +30,19 @@ Both the browser WebApp and the headless CLI share the exact same physics engine
 1. **Headless TSV / Statistics / `.bft6` Mode (Zero External Dependencies):**
    - Requires **Node.js >= 18**. Nothing else needs to be installed; `libs/` is bundled.
 2. **PNG Sequence & MP4 Video Export Mode (Optional):**
-   - Install `@napi-rs/canvas` for website-identical frame rendering:
+   - Install `@napi-rs/canvas` for website-identical frame rendering (ships prebuilt cross-platform Skia binaries; no C++ compiler required):
      ```bash
-     npm install
+     npm ci   # or: npm install
      ```
-   - Ensure `ffmpeg` is available on `PATH` (`ffmpeg -version`) if exporting `-video true` MP4s.
+   - Ensure `ffmpeg` (built with `libx264`) is available on `PATH` if exporting `-video true` MP4s, or set `FFMPEG_PATH=/path/to/ffmpeg`:
+     ```bash
+     node -v && ffmpeg -version && ffmpeg -encoders 2>/dev/null | grep x264
+     ```
+   - Universal cross-platform install options if `node` or `ffmpeg` is missing:
+     - **Ubuntu / Debian:** `sudo apt-get update && sudo apt-get install -y nodejs npm ffmpeg`
+     - **macOS (Homebrew):** `brew install node ffmpeg`
+     - **Windows (`winget`):** `winget install OpenJS.NodeJS.LTS Gyan.FFmpeg`
+     - **Non-root / HPC (`conda` / `mamba` / `pixi`):** `conda install -c conda-forge nodejs ffmpeg`
 3. **5-Second Verification Smoke Test:**
    ```bash
    node --max-old-space-size=8192 headless.js -output /tmp/bft6_smoke -prefix test \
@@ -74,9 +82,9 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 - `-optimized <true|false>`: Load `optimized_functions.js` (default `true`)
 - `-settings <file.tsv>`: Load exported WebApp `_settings.tsv` before applying CLI URL overrides
 - `-arena <file.tsv>`: Load exact cell/barrier hex placements (`q\tr\ttype`)
-- `-images <true|false>`: Override `Image_Export_Enabled` to export `image_XXXXX.png` frames (requires `@napi-rs/canvas`)
+- `-images <true|false>`: Override `Image_Export_Enabled` to export `image_XXXXX.png` frames (requires `@napi-rs/canvas`; cadence controlled by `Simulation_History_Record_Rate`)
 - `-imagesize <px>`: Override `Image_Export_Size_px` (default `1000`)
-- `-video <true|false>`: Encode `<prefix>_video.mp4` directly via `ffmpeg` (requires `@napi-rs/canvas` + `ffmpeg`)
+- `-video <true|false>`: Encode `<prefix>_video.mp4` directly via `ffmpeg` (requires `@napi-rs/canvas` + `ffmpeg` with `libx264` on `PATH` or via `FFMPEG_PATH`; cadence controlled by `Simulation_History_Record_Rate`, while `Simulation_Render_Rate_every_N_steps` is browser-only)
 - `-fps <N>`: Video FPS (default `30`)
 - `-vpreset <preset>`: `ffmpeg` x264 preset (e.g. `fast`, `medium`)
 - `-crf <N>`: `ffmpeg` CRF quality (e.g. `23`)
@@ -132,10 +140,14 @@ q	r	type
   `Full_State_History_Enabled=false&Arena_State_Export_Enabled=false&History_Buffer_Size_Limit_MB=100`
   unless you specifically need `.bft6` time-travel history or per-step arena TSVs. Remember that setting `Simulation_History_Record_Rate` alone implicitly turns `.bft6` saving ON unless `Full_State_History_Enabled=false` is explicitly passed!
 
-### Recipe 3: Clean White-Background Videos
-- By default, Prey lysis releases LacZ (`Prey_LacZ_Units_per_Lysis=5`, `CPRG_LacZ_kcat_Units_per_min_per_LacZ=5`), turning the white background dark magenta. Unless specifically visualizing the CPRG reporter assay, pass:
-  `CPRG_LacZ_kcat_Units_per_min_per_LacZ=0&Prey_LacZ_Units_per_Lysis=0`
-- Choose `Simulation_History_Record_Rate = Math.max(1, Math.ceil(Simulation_Duration_Minutes / 500))` alongside `-video true -fps 30 -imagesize 1000` so output videos contain ~500 frames (`~16.7s`, clean equilibrium playback).
+### Recipe 3: PNG Sequences & MP4 Video Export
+- Frame sampling cadence in headless CLI mode is controlled by `Simulation_History_Record_Rate` (`N`), capturing step `0`, every `N`th step, and the final step (`floor(Duration / N) + 1` frames when `Duration` is divisible by `N`; `Simulation_Render_Rate_every_N_steps` is ignored in headless CLI).
+- Include `Full_State_History_Enabled=false&Arena_State_Export_Enabled=false` when you only want PNG/MP4 output without saving a `.bft6` archive (since passing `Simulation_History_Record_Rate` alone implicitly turns `.bft6` recording ON).
+- When no frame cadence is specified by the user, `Simulation_History_Record_Rate = Math.max(1, Math.ceil(Simulation_Duration_Minutes / 500))` alongside `-video true -images false -imagesize 1000 -fps 30` produces a ~500-frame overview video:
+  ```bash
+  node --max-old-space-size=8192 headless.js -output out -prefix movie -video true -images false -imagesize 1000 -fps 30 \
+    "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
+  ```
 
 ### Recipe 4: Parsing Outputs & Returning Shareable WebApp URLs
 Every run produces (in `-output`):
@@ -162,7 +174,7 @@ Every run produces (in `-output`):
 10. `battleroyale` — Complete 3-species ecological sandbox (`R=50`, `30%` fill, `T=3000m`, Def retaliation + Prey capsule + Prey toxin)
 
 ### Hard Parameter Bounds (Do Not Violate)
-1. `Arena_Radius`: integer in `[1, 35]` (WebApp allows larger manually, CLI recommended `<= 35–50`).
+1. `Arena_Radius`: integer `>= 1` (default `20`; built-in presets use up to `50`; CLI recommended `<= 50` for fast runs).
 2. **Replication Cooldowns (`Mean` / `Range`):**
    - When active (`Mean >= 0`): **`Mean >= 15`** and **`Mean - Range >= 15`**.
    - Setting `Mean = -1` disables baseline replication (`Attacker` and `Defender` only; `Prey_Replication_Mean_min` cannot be `-1`).

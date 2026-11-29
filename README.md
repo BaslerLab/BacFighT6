@@ -791,9 +791,24 @@ Because the CLI executes the **exact same `config.js` and `script.js`** used by 
 | Capability | Required Dependencies | Install Command |
 |---|---|---|
 | **Headless Simulation (`.tsv` metrics & `.bft6` history)** | **Node.js >= 18** only (zero external packages required; `libs/` is bundled) | `git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6` |
-| **Website-Identical PNG Frame Export (`headless.js` / `render.js`)** | `@napi-rs/canvas` (Skia 2D engine) | `npm install` |
-| **MP4 Video Encoding (`-video true`)** | `@napi-rs/canvas` + **`ffmpeg`** in `PATH` | `npm install` + install `ffmpeg` |
+| **Website-Identical PNG Frame Export (`headless.js` / `render.js`)** | `@napi-rs/canvas` (prebuilt Skia 2D binaries; no C++ compiler needed) | `npm ci` (or `npm install`) |
+| **MP4 Video Encoding (`-video true`)** | `@napi-rs/canvas` + **`ffmpeg`** built with `libx264` | `npm ci` + install `ffmpeg` (`PATH` or `FFMPEG_PATH`) |
 | **Multi-Folder Batch Summary (`universal_summary.py`)** | Python 3 (standard library only) | — |
+
+Verify prerequisites before running PNG or MP4 exports:
+```bash
+node -v                                   # v18+
+ffmpeg -version                           # any recent release
+ffmpeg -encoders 2>/dev/null | grep x264  # confirm libx264 encoder is present
+```
+
+Cross-platform installation options for Node.js and `ffmpeg` (with `libx264`):
+- **Ubuntu / Debian:** `sudo apt-get update && sudo apt-get install -y nodejs npm ffmpeg`
+- **macOS (Homebrew):** `brew install node ffmpeg`
+- **Windows (`winget`):** `winget install OpenJS.NodeJS.LTS Gyan.FFmpeg`
+- **User-space / HPC / non-root (`conda` / `mamba` / `pixi` via `conda-forge`):** `conda install -c conda-forge nodejs ffmpeg`
+
+If `ffmpeg` is installed outside `PATH` (for example in an isolated environment or custom prefix), set `FFMPEG_PATH=/path/to/ffmpeg` before running `headless.js`, `render.js`, or `run_parallel.js`.
 
 Run a 5-second smoke test to verify installation:
 ```bash
@@ -807,7 +822,7 @@ This repository ships with built-in AI agent instructions (`AGENTS.md`, `CLAUDE.
 Example prompts you can give your coding agent after pointing it at `https://github.com/BaslerLab/BacFighT6`:
 - *"Clone `https://github.com/BaslerLab/BacFighT6`, verify the headless CLI works on a quick smoke test, and summarize what biological mechanisms it models."*
 - *"Read `AGENTS.md` and sweep `Attacker_T6SS_Kin_Exclusion_Percent` from 0 to 100% across 20 seeds in the Battle Royale preset; plot Prey survival and give me a clickable WebApp link to the best replicate."*
-- *"Design a custom `-arena` TSV with a 2-hex-wide zig-zag barrier channel guarded by Defenders, test Lytic vs. Non-Lytic T6SS across 16 seeds, and render a CPRG-free 1000x1000 MP4 video."*
+- *"Design a custom `-arena` TSV with a 2-hex-wide zig-zag barrier channel guarded by Defenders, test Lytic vs. Non-Lytic T6SS across 16 seeds, and render a 1000x1000 MP4 video."*
 
 *(Optional portable skill: copy `skills/bacfight6/` into `~/.claude/skills/` or `.agents/skills/` to let your agent bootstrap and run BacFighT6 from any working directory.)*
 
@@ -827,12 +842,14 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 | `-arena` | `<file.tsv>` | Load custom hex layout (`q\tr\ttype`: `attacker`, `prey`, `defender`, `barrier`) |
 | `-images` | `true\|false` | Export `image_00000.png` sequence into `<prefix>_images/` (needs `@napi-rs/canvas`) |
 | `-imagesize` | `<px>` | Square PNG/video resolution in px (default `1000`) |
-| `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg`) |
+| `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg` with `libx264`) |
 | `-fps` | `<number>` | Video framerate in FPS (default `30`) |
 | `-vpreset` | `<name>` | `ffmpeg` x264 preset (e.g. `fast`, `medium`) |
 | `-crf` | `<int>` | `ffmpeg` CRF quality (e.g. `23`) |
 | `-vthreads` | `<int>` | `ffmpeg` thread limit (useful during concurrent video renders) |
 | `-webapp_url` | `<url>` | Base URL written into `<prefix>_webapp_link.txt` |
+
+> **Frame Sampling Note:** In headless CLI mode, PNG and MP4 frame cadence is controlled by `Simulation_History_Record_Rate` (capturing step `0`, every `N`th step, and the final step; `Simulation_Render_Rate_every_N_steps` is browser-only). Passing `Simulation_History_Record_Rate` implicitly enables `.bft6` history saving unless `Full_State_History_Enabled=false` is also specified.
 
 **Common Examples:**
 ```bash
@@ -844,9 +861,9 @@ node --max-old-space-size=8192 headless.js -output out -prefix br_42 \
 node --max-old-space-size=8192 headless.js -output out -prefix arena_test -arena examples/battle_royale_arena_layout_v10.tsv -settings examples/battle_royale_settings_v10.tsv \
   "Attacker_Initial_Count=0&Prey_Initial_Count=0&Defender_Initial_Count=0&Simulation_Seed=42"
 
-# 3. Clean white-canvas MP4 video (CPRG reporter turned off)
+# 3. MP4 video export without generating a .bft6 archive (captures every 6th step)
 node --max-old-space-size=8192 headless.js -output out -prefix movie -video true -images false -imagesize 1000 -fps 30 \
-  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&CPRG_LacZ_kcat_Units_per_min_per_LacZ=0&Prey_LacZ_Units_per_Lysis=0"
+  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
 ```
 
 ### 11.4. Offline `.bft6` History Renderer (`render.js`)
