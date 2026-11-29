@@ -18,6 +18,7 @@ Both the browser WebApp and the headless CLI share the exact same physics engine
 | `headless.js` | Headless Node.js runner wrapping `config.js` + `script.js` (`--worker` IPC mode supported) |
 | `optimized_functions.js` | Bit-exact performance accelerations loaded by default (`-optimized true`) |
 | `canvas_bridge.js` | Skia `@napi-rs/canvas` + `ffmpeg` streaming video/PNG adapter (only loaded when PNG/video export is active) |
+| `check_env.js` | Zero-dependency prerequisite checker (`node check_env.js` / `npm run check`) for Node.js, `@napi-rs/canvas`, and `ffmpeg` (`libx264`) |
 | `render.js` | Offline `.bft6` history renderer (exports PNG sequences or MP4 videos from saved `.bft6` files) |
 | `run_parallel.js` | Built-in multi-worker parallel batch CLI orchestrator |
 | `universal_summary.py` | Recursive summarizer scanning output trees of `*_report.txt` files into summary TSVs |
@@ -27,6 +28,12 @@ Both the browser WebApp and the headless CLI share the exact same physics engine
 
 ## 2. Installation & Smoke Verification
 
+0. **Fresh Clone & Environment Check:**
+   ```bash
+   git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6   # or append . for an empty workspace
+   node check_env.js                                                    # pass --strict to require PNG + MP4 tools
+   ```
+   Run `node check_env.js` first to see which capabilities (`Core Headless`, `PNG Export`, `MP4 Video Export`) are already available before installing extra dependencies.
 1. **Headless TSV / Statistics / `.bft6` Mode (Zero External Dependencies):**
    - Requires **Node.js >= 18**. Nothing else needs to be installed; `libs/` is bundled.
 2. **PNG Sequence & MP4 Video Export Mode (Optional):**

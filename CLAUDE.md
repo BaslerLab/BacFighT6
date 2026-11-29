@@ -5,6 +5,7 @@
 Please read [AGENTS.md](./AGENTS.md) before inspecting `script.js` (`>9,000` lines). `AGENTS.md` contains the complete CLI usage, `config.js` parameter schema & physiological bounds, preset descriptions, `-arena` TSV coordinate format, worker IPC protocol, and output schemas.
 
 ## Key Commands & Rules
+- **Fresh Install & Environment Check:** `git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6`, then run `node check_env.js` (add `npm ci` if PNG/MP4 rendering is needed).
 - **Single-Run Simulation (stats/TSV only — zero npm dependencies needed):**
   ```bash
   node --max-old-space-size=8192 headless.js -output out -prefix sim "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"

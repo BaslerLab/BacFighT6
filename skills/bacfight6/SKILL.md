@@ -17,6 +17,7 @@ cd bacfight6_repo
 ```
 *(Fallback without `git`: download `config.js`, `script.js`, `optimized_functions.js`, `headless.js`, `canvas_bridge.js`, `render.js`, `package.json`, `AGENTS.md`, and `libs/seedrandom.min.js` + `libs/msgpack.min.js` from `https://raw.githubusercontent.com/BaslerLab/BacFighT6/main/` or `https://baslerlab.github.io/BacFighT6/`.)*
 
+- Run `node check_env.js` (or `npm run check`) immediately after locating/cloning the repo to see whether core CLI, `@napi-rs/canvas`, and `ffmpeg` (`libx264`) are ready.
 - **For tabular sweeps (`.tsv` metrics only):** Node.js >= 18 is sufficient; `npm install` is **not** required.
 - **For PNG / MP4 rendering:** Run `npm ci` (or `npm install`) for `@napi-rs/canvas`, and verify `ffmpeg -version` + `libx264` (`ffmpeg -encoders 2>/dev/null | grep x264`). If `ffmpeg` is outside `PATH`, set `FFMPEG_PATH=/path/to/ffmpeg` (cross-platform install options: `apt-get install -y nodejs npm ffmpeg`, `brew install node ffmpeg`, `winget install OpenJS.NodeJS.LTS Gyan.FFmpeg`, or `conda install -c conda-forge nodejs ffmpeg`).
 

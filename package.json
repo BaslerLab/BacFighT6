@@ -14,6 +14,7 @@
     "node": ">=18.0.0"
   },
   "scripts": {
+    "check": "node check_env.js",
     "test:smoke": "node --max-old-space-size=8192 headless.js -output /tmp/bacfight6_smoke -prefix smoke \"preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=200&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false\"",
     "start:cli": "node --max-old-space-size=8192 headless.js"
   },

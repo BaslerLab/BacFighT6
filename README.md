@@ -9,6 +9,25 @@
 > - **Headless CLI Engine (`headless.js`, `render.js`, `run_parallel.js`):** Executes the **exact same `config.js` and `script.js`** in Node.js with **100% bit-for-bit deterministic parity** (verified across 400,000-step Battle Royale SHA-256 benchmarks) and website-identical PNG / MP4 rendering. See **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** below.
 > - **For AI Coding Agents (Claude Code, Cursor, Gemini CLI, Codex, Antigravity):** See **[`AGENTS.md`](./AGENTS.md)** (and [`CLAUDE.md`](./CLAUDE.md) / [`skills/bacfight6/SKILL.md`](./skills/bacfight6/SKILL.md)) for instant installation, complete `config.js` parameter tables, physical bounds, `-arena` TSV recipes, and worker IPC usage—no need to read `script.js`.
 
+## Quick Install (Headless CLI & AI Agents)
+
+Clone into a new folder (or add `.` at the end when cloning into an empty workspace):
+```bash
+git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6
+```
+
+- **TSV metrics & `.bft6` history only:** Requires **Node.js >= 18** (`npm ci` is not needed; `libs/` is bundled).
+- **Full install (adds PNG frame & MP4 video export):** Requires `@napi-rs/canvas` (`npm ci`) plus `ffmpeg` built with `libx264` (on `PATH` or via `FFMPEG_PATH`):
+  ```bash
+  git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6 && npm ci
+  ```
+- **Verify setup & run 5-second smoke test:**
+  ```bash
+  node check_env.js   # or: npm run check
+  npm run test:smoke
+  ```
+- **AI Coding Agents:** Read **[`AGENTS.md`](./AGENTS.md)** first (instead of `script.js`), and see **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** for cross-platform `ffmpeg` install commands and full CLI flags.
+
 **Inspired by:**
 * Pukatzki et al. 2006 (<https://doi.org/10.1073/pnas.0510322103>)
 * Russell et al. 2011 (<https://doi.org/10.1038/nature10244>)
@@ -810,8 +829,9 @@ Cross-platform installation options for Node.js and `ffmpeg` (with `libx264`):
 
 If `ffmpeg` is installed outside `PATH` (for example in an isolated environment or custom prefix), set `FFMPEG_PATH=/path/to/ffmpeg` before running `headless.js`, `render.js`, or `run_parallel.js`.
 
-Run a 5-second smoke test to verify installation:
+Run the environment checker and a 5-second smoke test to verify installation:
 ```bash
+node check_env.js   # or: npm run check (pass --strict to require PNG + MP4 tools)
 npm run test:smoke
 ```
 
