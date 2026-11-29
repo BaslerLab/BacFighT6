@@ -1,5 +1,6 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.42 (9.7.2026)
-// Copyright (c) 2025 Marek Basler
+// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11 (29.11.2026)
+// Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
+// Copyright (c) 2025-2026 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
 //
@@ -143,6 +144,7 @@
 	const preyCapsuleCooperativityInput = document.getElementById('preyCapsuleCooperativityInput');
 	const preyCapsuleCooldownMinInput = document.getElementById('preyCapsuleCooldownMinInput');
 	const preyCapsuleCooldownMaxInput = document.getElementById('preyCapsuleCooldownMaxInput');
+	const preyCapsuleInheritanceCheckbox = document.getElementById('preyCapsuleInheritanceCheckbox');
 	const preyToxinNLProductionRateInput = document.getElementById('preyToxinNLProductionRateInput');
 	const preyToxinNLDegradationRateInput = document.getElementById('preyToxinNLDegradationRateInput');
 	const preyToxinNLDiffusionRateInput = document.getElementById('preyToxinNLDiffusionRateInput');
@@ -300,6 +302,7 @@
 	const capsuleFillDisplay = document.getElementById('capsuleFillDisplay');
 	const capsuleAttPreyRatioSlider = document.getElementById('capsuleAttPreyRatioSlider');
 	const capsuleRatioDisplay = document.getElementById('capsuleRatioDisplay');
+	const capsuleInheritanceCheckbox = document.getElementById('capsuleInheritanceCheckbox');
 	// Preset Group 6: Predation
 	const predationLysesPerRepSlider = document.getElementById('predationLysesPerRepSlider');
 	const predationLysesPerRepDisplay = document.getElementById('predationLysesPerRepDisplay');
@@ -337,6 +340,7 @@
 	const attackerQSArenaFillDisplay = document.getElementById('attackerQSArenaFillDisplay');
 	const attackerQSAttPreyRatioSlider = document.getElementById('attackerQSAttPreyRatioSlider');
 	const attackerQSRatioDisplay = document.getElementById('attackerQSRatioDisplay');
+	const preyQSInheritCapsuleCheckbox = document.getElementById('preyQSInheritCapsuleCheckbox');
 
 	// Preset Group 9: Prey Toxin Production
 	const preyToxinArenaRadiusSlider = document.getElementById('preyToxinArenaRadiusSlider');
@@ -377,6 +381,7 @@
 	const brPreyMovementCheckbox = document.getElementById('brPreyMovementCheckbox');
 	const brPreyAiCheckbox = document.getElementById('brPreyAiCheckbox');
 	const brPreyCapsuleCheckbox = document.getElementById('brPreyCapsuleCheckbox');
+	const brPreyCapsuleInheritCheckbox = document.getElementById('brPreyCapsuleInheritCheckbox');
 	const brPreyToxinCheckbox = document.getElementById('brPreyToxinCheckbox');
 	const brPreyToxinStartProbabilitySlider = document.getElementById('brPreyToxinStartProbabilitySlider');
 	const brPreyToxinStartProbabilityDisplay = document.getElementById('brPreyToxinStartProbabilityDisplay');
@@ -454,6 +459,7 @@
 	    "Prey_Capsule_Cooperativity_n": "preyCapsuleCooperativityInput",
 		"Prey_Capsule_Cooldown_Min_min": "preyCapsuleCooldownMinInput",
 		"Prey_Capsule_Cooldown_Max_min": "preyCapsuleCooldownMaxInput",
+		"Prey_Capsule_Inheritance_On_Division": "preyCapsuleInheritanceCheckbox",
 		"Defender_Initial_Count": "initialDefendersInput",
 		"Defender_Replication_Mean_min": "defenderReplicationMeanInput",
 		"Defender_Replication_Range_min": "defenderReplicationRangeInput",
@@ -555,19 +561,40 @@
 			this.width = (this.radius * 2) + 1;
 			this.maxCells = this.width * this.width;
 			this.grid = new Array(this.maxCells);
+			this.barrierMask = new Uint8Array(this.maxCells);
+			this.insertionList = [];
+			this._size = 0;
 			this.sortedActiveCells = [];
+			this._pendingSortedInserts = [];
+			this._sortedDirty = false;
+			this.barrierCount = 0;
+			this.allInBounds = true;
 		}
+		get size() { return this._size; }
 		getIndex(q, r) { if (q < -this.radius || q > this.radius || r < -this.radius || r > this.radius) return -1; return (q + this.radius) * this.width + (r + this.radius); }
 		clear() {
 			super.clear();
 			this.grid = new Array(this.maxCells);
+			this.barrierMask.fill(0);
+			this.insertionList = [];
+			this._size = 0;
 			this.sortedActiveCells = [];
+			this._pendingSortedInserts = [];
+			this._sortedDirty = false;
+			this.barrierCount = 0;
+			this.allInBounds = true;
+		}
+		_fastIdx(key) {
+			const comma = key.indexOf(',');
+			return this.getIndex(+(key.slice(0, comma)), +(key.slice(comma + 1)));
 		}
 		has(key) {
-			return super.has(key);
+			const idx = this._fastIdx(key);
+			return idx >= 0 && idx < this.maxCells && this.grid[idx] !== undefined;
 		}
 		get(key) {
-			return super.get(key);
+			const idx = this._fastIdx(key);
+			return (idx >= 0 && idx < this.maxCells) ? this.grid[idx] : undefined;
 		}
 		getByCoords(q, r) {
 			const idx = this.getIndex(q, r);
@@ -577,47 +604,230 @@
 		set(key, cell) {
 			const idx = this.getIndex(cell.q, cell.r);
 			if (idx < 0 || idx >= this.maxCells) return this;
-			this.grid[idx] = cell;
-			super.set(key, cell);
+			if (!isWithinHexBounds(cell.q, cell.r, this.radius)) this.allInBounds = false;
 
-			if (!cell._inSortedList) {
-				cell._inSortedList = true;
-				let low = 0, high = this.sortedActiveCells.length;
-				while (low < high) {
-					let mid = (low + high) >>> 1;
-					if (this.sortedActiveCells[mid].id < cell.id) low = mid + 1;
-					else high = mid;
+			const prev = this.grid[idx];
+			if (prev === cell) {
+				if (cell._ownerMap !== this) {
+					cell._ownerMap = this;
+					cell._inSortedList = true;
+					if (!cell._inPendingSort) {
+						cell._inPendingSort = true;
+						this._pendingSortedInserts.push(cell);
+					}
 				}
-				this.sortedActiveCells.splice(low, 0, cell);
+				return this;
+			}
+
+			if (prev !== undefined) {
+				if (prev.type === 'barrier') {
+					this.barrierCount--;
+					this.barrierMask[idx] = 0;
+				}
+				const slot = prev._insertIdx;
+				if (slot >= 0 && prev._ownerMap === this) {
+					this.insertionList[slot] = cell;
+					cell._insertIdx = slot;
+					prev._insertIdx = -1;
+				} else {
+					cell._insertIdx = this.insertionList.length;
+					this.insertionList.push(cell);
+				}
+				if (prev._inSortedList && prev._ownerMap === this) {
+					prev._inSortedList = false;
+					prev._ownerMap = null;
+					this._sortedDirty = true;
+				}
+			} else {
+				this._size++;
+				cell._insertIdx = this.insertionList.length;
+				this.insertionList.push(cell);
+			}
+
+			this.grid[idx] = cell;
+			if (cell && cell.type === 'barrier') {
+				this.barrierCount++;
+				this.barrierMask[idx] = 1;
+			}
+
+			if (!cell._inSortedList || cell._ownerMap !== this) {
+				cell._ownerMap = this;
+				cell._inSortedList = true;
+				if (!cell._inPendingSort) {
+					cell._inPendingSort = true;
+					this._pendingSortedInserts.push(cell);
+				}
 			}
 			return this;
 		}
-		delete(key) {
-			const [q, r] = key.split(',').map(Number);
-			const idx = this.getIndex(q, r);
-			const cell = this.get(key);
-			
-			if (cell && cell._inSortedList) {
-				cell._inSortedList = false;
-				let low = 0, high = this.sortedActiveCells.length;
-				while (low < high) {
-					let mid = (low + high) >>> 1;
-					if (this.sortedActiveCells[mid].id < cell.id) low = mid + 1;
-					else high = mid;
+		move(fromKey, toQ, toR, toKey, cell) {
+			const newIdx = this.getIndex(toQ, toR);
+			if (newIdx < 0 || newIdx >= this.maxCells) return false;
+			if (!isWithinHexBounds(toQ, toR, this.radius)) this.allInBounds = false;
+			const oldIdx = this.getIndex(cell.q, cell.r);
+			if (oldIdx >= 0 && oldIdx < this.maxCells) {
+				this.grid[oldIdx] = undefined;
+			}
+			cell.q = toQ;
+			cell.r = toR;
+			cell.key = toKey;
+			this.grid[newIdx] = cell;
+			if (cell._insertIdx >= 0) {
+				this.insertionList[cell._insertIdx] = null;
+			}
+			cell._insertIdx = this.insertionList.length;
+			this.insertionList.push(cell);
+			return true;
+		}
+		deleteDeferredSort(key, cell) {
+			let idx = -1;
+			if (cell) {
+				idx = this.getIndex(cell.q, cell.r);
+			} else {
+				idx = this._fastIdx(key);
+				cell = (idx >= 0 && idx < this.maxCells) ? this.grid[idx] : undefined;
+			}
+			if (cell) {
+				if (cell._inSortedList) {
+					cell._inSortedList = false;
+					this._sortedDirty = true;
 				}
-				if (this.sortedActiveCells[low] && this.sortedActiveCells[low].id === cell.id) {
-					this.sortedActiveCells.splice(low, 1);
+				cell._ownerMap = null;
+				if (cell._insertIdx >= 0 && this.insertionList[cell._insertIdx] === cell) {
+					this.insertionList[cell._insertIdx] = null;
+					cell._insertIdx = -1;
 				}
 			}
-
 			if (idx >= 0 && idx < this.maxCells && this.grid[idx] !== undefined) {
+				if (this.grid[idx].type === 'barrier') {
+					this.barrierCount--;
+					this.barrierMask[idx] = 0;
+				}
 				this.grid[idx] = undefined;
-				super.delete(key);
+				this._size--;
 				return true;
 			}
 			return false;
 		}
-		compact() {}
+		delete(key) {
+			const idx = this._fastIdx(key);
+			if (idx < 0 || idx >= this.maxCells) return false;
+			const cell = this.grid[idx];
+			if (cell === undefined) return false;
+			if (cell.type === 'barrier') {
+				this.barrierCount--;
+				this.barrierMask[idx] = 0;
+			}
+			this.grid[idx] = undefined;
+			this._size--;
+			if (cell._insertIdx >= 0 && this.insertionList[cell._insertIdx] === cell) {
+				this.insertionList[cell._insertIdx] = null;
+				cell._insertIdx = -1;
+			}
+			if (cell._inSortedList) {
+				cell._inSortedList = false;
+				this._sortedDirty = true;
+			}
+			cell._ownerMap = null;
+			return true;
+		}
+		flushSortedActiveCells() {
+			const hasPending = this._pendingSortedInserts.length > 0;
+			if (!this._sortedDirty && !hasPending) return this.sortedActiveCells;
+
+			let base = this.sortedActiveCells;
+			if (this._sortedDirty) {
+				let w = 0;
+				const bLen = base.length;
+				for (let i = 0; i < bLen; i++) {
+					const c = base[i];
+					if (c._inSortedList && c._ownerMap === this) {
+						base[w++] = c;
+					}
+				}
+				base.length = w;
+				this._sortedDirty = false;
+			}
+
+			if (hasPending) {
+				const rawPending = this._pendingSortedInserts;
+				let pCount = 0;
+				for (let i = 0; i < rawPending.length; i++) {
+					const c = rawPending[i];
+					c._inPendingSort = false;
+					if (c._inSortedList && c._ownerMap === this) {
+						rawPending[pCount++] = c;
+					}
+				}
+				rawPending.length = pCount;
+				if (pCount > 0) {
+					if (pCount > 1) {
+						rawPending.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+					}
+					const bLen = base.length;
+					if (bLen === 0) {
+						this.sortedActiveCells = rawPending.slice();
+					} else {
+						const merged = new Array(bLen + pCount);
+						let bi = 0, pi = 0, mi = 0;
+						while (bi < bLen && pi < pCount) {
+							if (base[bi].id < rawPending[pi].id) {
+								merged[mi++] = base[bi++];
+							} else {
+								merged[mi++] = rawPending[pi++];
+							}
+						}
+						while (bi < bLen) merged[mi++] = base[bi++];
+						while (pi < pCount) merged[mi++] = rawPending[pi++];
+						this.sortedActiveCells = merged;
+					}
+				}
+				rawPending.length = 0;
+			}
+			return this.sortedActiveCells;
+		}
+		compactInsertionList() {
+			const arr = this.insertionList;
+			const len = arr.length;
+			let w = 0;
+			for (let i = 0; i < len; i++) {
+				const c = arr[i];
+				if (c !== null) {
+					c._insertIdx = w;
+					arr[w++] = c;
+				}
+			}
+			arr.length = w;
+		}
+		forEach(callback, thisArg) {
+			const arr = this.insertionList;
+			for (let i = 0; i < arr.length; i++) {
+				const c = arr[i];
+				if (c !== null) {
+					callback.call(thisArg, c, c.key, this);
+				}
+			}
+		}
+		*values() {
+			const arr = this.insertionList;
+			for (let i = 0; i < arr.length; i++) {
+				const c = arr[i];
+				if (c !== null) yield c;
+			}
+		}
+		*entries() {
+			const arr = this.insertionList;
+			for (let i = 0; i < arr.length; i++) {
+				const c = arr[i];
+				if (c !== null) yield [c.key, c];
+			}
+		}
+		[Symbol.iterator]() { return this.entries(); }
+		compact() {
+			if (this.insertionList.length > (this._size * 2 + 64)) {
+				this.compactInsertionList();
+			}
+		}
 	}
 
 	class FloatGrid {
@@ -626,9 +836,35 @@
 			this.width = (this.radius * 2) + 1;
 			this.maxCells = this.width * this.width;
 			this.grid = new Float64Array(this.maxCells);
+			this.nextGrid = new Float64Array(this.maxCells);
+			this.hasNonZero = false;
+			this.minQ = 1; this.maxQ = 0;
+			this.minR = 1; this.maxR = 0;
+			this.prevMinQ = 1; this.prevMaxQ = 0;
+			this.prevMinR = 1; this.prevMaxR = 0;
 		}
 		getIndex(q, r) { if (q < -this.radius || q > this.radius || r < -this.radius || r > this.radius) return -1; return (q + this.radius) * this.width + (r + this.radius); }
-		clear() { this.grid.fill(0); }
+		clear() {
+			this.grid.fill(0);
+			this.nextGrid.fill(0);
+			this.hasNonZero = false;
+			this.minQ = 1; this.maxQ = 0;
+			this.minR = 1; this.maxR = 0;
+			this.prevMinQ = 1; this.prevMaxQ = 0;
+			this.prevMinR = 1; this.prevMaxR = 0;
+		}
+		_expandBounds(q, r) {
+			if (!this.hasNonZero) {
+				this.hasNonZero = true;
+				this.minQ = this.maxQ = q;
+				this.minR = this.maxR = r;
+			} else {
+				if (q < this.minQ) this.minQ = q;
+				if (q > this.maxQ) this.maxQ = q;
+				if (r < this.minR) this.minR = r;
+				if (r > this.maxR) this.maxR = r;
+			}
+		}
 		_fastIndex(key) {
 			const comma = key.indexOf(',');
 			const q = +(key.slice(0, comma));
@@ -647,6 +883,7 @@
 			const idx = this.getIndex(q, r);
 			if (idx >= 0 && idx < this.maxCells) {
 				this.grid[idx] = value;
+				if (value > 0) this._expandBounds(q, r);
 			}
 			return this;
 		}
@@ -655,27 +892,48 @@
 			return (idx >= 0 && idx < this.maxCells) ? this.grid[idx] : 0;
 		}
 		set(key, value) {
-			const idx = this._fastIndex(key);
+			const comma = key.indexOf(',');
+			const q = +(key.slice(0, comma));
+			const r = +(key.slice(comma + 1));
+			const idx = this.getIndex(q, r);
 			if (idx >= 0 && idx < this.maxCells) {
 				this.grid[idx] = value;
+				if (value > 0) this._expandBounds(q, r);
 			}
 			return this;
 		}
 		forEach(callback) {
-			// This is very slow, but maintains compatibility for drawing/exports
-			for (let q = -this.radius; q <= this.radius; q++) {
-				const rMin = Math.max(-this.radius, -q - this.radius);
-				const rMax = Math.min(this.radius, -q + this.radius);
+			if (!this.hasNonZero || this.minQ > this.maxQ) return;
+			const rad = this.radius;
+			const w = this.width;
+			const kCache = (coordKeyCache && coordKeyCache.length === this.maxCells) ? coordKeyCache : null;
+			for (let q = this.minQ; q <= this.maxQ; q++) {
+				const rMin = Math.max(this.minR, -rad, -q - rad);
+				const rMax = Math.min(this.maxR, rad, -q + rad);
+				const rowBase = (q + rad) * w + rad;
 				for (let r = rMin; r <= rMax; r++) {
-					const idx = this.getIndex(q, r);
+					const idx = rowBase + r;
 					const val = this.grid[idx];
-					if (val > 0) callback(val, `${q},${r}`, this);
+					if (val > 0) callback(val, kCache ? kCache[idx] : `${q},${r}`, this);
 				}
 			}
 		}
 		entries() {
+			if (!this.hasNonZero || this.minQ > this.maxQ) return [];
 			const entriesArr = [];
-			this.forEach((val, key) => entriesArr.push([key, val]));
+			const rad = this.radius;
+			const w = this.width;
+			const kCache = (coordKeyCache && coordKeyCache.length === this.maxCells) ? coordKeyCache : null;
+			for (let q = this.minQ; q <= this.maxQ; q++) {
+				const rMin = Math.max(this.minR, -rad, -q - rad);
+				const rMax = Math.min(this.maxR, rad, -q + rad);
+				const rowBase = (q + rad) * w + rad;
+				for (let r = rMin; r <= rMax; r++) {
+					const idx = rowBase + r;
+					const val = this.grid[idx];
+					if (val > 0) entriesArr.push([kCache ? kCache[idx] : `${q},${r}`, val]);
+				}
+			}
 			return entriesArr;
 		}
 		[Symbol.iterator]() { return this.entries()[Symbol.iterator](); }
@@ -749,10 +1007,21 @@
 
 	let neighborCache = new Map();
 	let neighborCacheIdx = null;
+	let validHexIndices = null;
+	let coordKeyCache = null;
 	let pixelCoordinatesCache = new Map();
 	let mainEmptyGridCanvas = null;
 	let exportEmptyGridCanvas = null;
 	let exportEmptyGridCanvasKey = "";
+	let cachedCaptureOffscreenCanvas = null;
+	let cachedCaptureFinalCanvas = null;
+	const HEX_COS = new Float64Array(6);
+	const HEX_SIN = new Float64Array(6);
+	for (let i = 0; i < 6; i++) {
+		const angle = Math.PI / 180 * (60 * i - 30);
+		HEX_COS[i] = Math.cos(angle);
+		HEX_SIN[i] = Math.sin(angle);
+	}
 	const BR_TOXIN_START_PROB_VALUES = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3];
 
 	class SimulationDB {
@@ -1258,34 +1527,26 @@
 		const maxCells = width * width;
 		neighborCacheIdx = new Int32Array(maxCells * 6);
 		neighborCacheIdx.fill(-1);
+		validHexIndices = new Int32Array(1 + 3 * radius * (radius + 1));
+		coordKeyCache = new Array(maxCells);
+		let validCursor = 0;
 
 		for (let q = -radius; q <= radius; q++) {
 			const rMin = Math.max(-radius, -q - radius);
 			const rMax = Math.min(radius, -q + radius);
 			for (let r = rMin; r <= rMax; r++) {
-				const key = `${q},${r}`;
-				const neighbors = [];
 				const idx = (q + radius) * width + (r + radius);
+				validHexIndices[validCursor++] = idx;
+				coordKeyCache[idx] = `${q},${r}`;
 
-				for (let i = 0; i < AXIAL_DIRECTIONS.length; i++) {
+				for (let i = 0; i < 6; i++) {
 					const dir = AXIAL_DIRECTIONS[i];
 					const nq = q + dir.q;
 					const nr = r + dir.r;
-					const isValid = isWithinHexBounds(nq, nr, radius);
-					neighbors.push({
-						q: nq,
-						r: nr,
-						key: `${nq},${nr}`,
-						direction: dir,
-						directionIndex: i,
-						isValid: isValid
-					});
-					
-					if (isValid) {
+					if (isWithinHexBounds(nq, nr, radius)) {
 						neighborCacheIdx[idx * 6 + i] = (nq + radius) * width + (nr + radius);
 					}
 				}
-				neighborCache.set(key, neighbors);
 			}
 		}
 	}
@@ -1530,6 +1791,14 @@
 		return `${year}${month}${day}${hours}${minutes}${seconds}`;
 	}
 	
+	const _ARC4_INV_2_53 = Math.pow(2, -53);
+	const _ARC4_INV_2_54 = Math.pow(2, -54);
+	const _ARC4_INV_2_55 = Math.pow(2, -55);
+	const _ARC4_INV_2_56 = Math.pow(2, -56);
+	const _ARC4_POW_2_52 = Math.pow(2, 52);
+	const _ARC4_POW_2_53 = Math.pow(2, 53);
+	const _ARC4_POW_2_56 = Math.pow(2, 56);
+
 	function initializeSeededRNG(seed) {
 		if (typeof Math.seedrandom === 'undefined') {
 			console.error("Math.seedrandom function not found. Cannot create a seeded PRNG.");
@@ -1537,21 +1806,69 @@
 			return;
 		}
 
-		// 1. Create the original, "private" seeded function
-		const privateRng = new Math.seedrandom(seed);
+		// Extract exact RC4 state using seedrandom so draw sequence is 100% bit-for-bit identical
+		const st = new Math.seedrandom(seed, { state: true }).state();
+		const S = new Uint8Array(256);
+		for (let k = 0; k < 256; k++) S[k] = st.S[k];
+		let i = st.i;
+		let j = st.j;
 
-		// 2. Redefine the global 'rng' function as a wrapper
-		rng = function() {
-			if (simState.rngDrawCount === 0) {
-				// On the first draw, immediately update the UI
-				updateSyncAndRngButtons();
-			}
+		function fastRng() {
+			let t, s;
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b0 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b1 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b2 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b3 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b4 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b5 = S[(t + s) & 255];
+
+			i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+			const b6 = S[(t + s) & 255];
+
 			simState.rngDrawCount++;
-			// 3. Call the original, private function and return its value
-			let val = privateRng(); return val;
+
+			const nBase = (((((b0 * 256 + b1) * 256 + b2) * 256 + b3) * 256 + b4) * 256 + b5) * 256;
+			if (b0 >= 128) return ((nBase * 0.125) + (b6 >>> 3)) * _ARC4_INV_2_53;
+			if (b0 >= 64)  return ((nBase * 0.25)  + (b6 >>> 2)) * _ARC4_INV_2_54;
+			if (b0 >= 32)  return ((nBase * 0.5)   + (b6 >>> 1)) * _ARC4_INV_2_55;
+			if (b0 >= 16)  return (nBase + b6) * _ARC4_INV_2_56;
+
+			let n = nBase;
+			let denom = _ARC4_POW_2_56;
+			let r = b6;
+			while (n < _ARC4_POW_2_52) {
+				i = (i + 1) & 255; t = S[i]; j = (j + t) & 255; s = S[j]; S[i] = s; S[j] = t;
+				const b = S[(t + s) & 255];
+				n = (n + r) * 256;
+				denom *= 256;
+				r = b;
+			}
+			while (_ARC4_POW_2_53 <= n) {
+				n /= 2;
+				denom /= 2;
+				r >>>= 1;
+			}
+			return (n + r) / denom;
+		}
+
+		rng = function firstRngDraw() {
+			updateSyncAndRngButtons();
+			rng = fastRng;
+			return fastRng();
 		};
 
-		// 4. Reset the draw count and update the UI
+		// Reset the draw count and update the UI
 		simState.rngDrawCount = 0;
 		updateSyncAndRngButtons();
 		console.warn(`--- RNG RESET with seed: "${seed}" ---`);
@@ -1727,14 +2044,30 @@
 		return p / d;
 	}
 	
+	const ZERO_RESISTANCE_CONFIG = { nonLyticResistanceChance: 0, lyticResistanceChance: 0 };
+
 	// --- Cell Class ---
 	class Cell {
-		constructor(q, r, type, id, isForRehydration = false) {
+		constructor(q, r, type, id, isForRehydration = false, idNumOpt = undefined) {
 			this.q = q;
 			this.r = r;
-			this.type = type;
+			const tInt = TYPE_TO_INT[type];
+			this.typeInt = tInt !== undefined ? tInt : -1;
+			this.type = tInt !== undefined ? INT_TO_TYPE[tInt] : type;
 			this.id = id;
-			this.key = `${q},${r}`;
+			if (idNumOpt !== undefined) {
+				this.idNum = idNumOpt;
+			} else {
+				const lastDash = typeof id === 'string' ? id.lastIndexOf('-') : -1;
+				this.idNum = lastDash !== -1 ? parseInt(id.slice(lastDash + 1), 10) : 0;
+			}
+			const cellsMap = typeof simState !== 'undefined' ? simState.cells : null;
+			const idx = cellsMap && cellsMap.radius ? cellsMap.getIndex(q, r) : -1;
+			this.key = (idx >= 0 && coordKeyCache && idx < coordKeyCache.length && coordKeyCache[idx]) ? coordKeyCache[idx] : `${q},${r}`;
+			this._inSortedList = false;
+			this._inPendingSort = false;
+			this._ownerMap = null;
+			this._insertIdx = -1;
 
 			// This is crucial for the optimized save/load functions.
 			// Universal properties
@@ -1923,13 +2256,13 @@
 		releasePreyToxins() {
 			if (this.type === 'prey') {
 				if (this.internalPreyToxinNL > 0) {
-					const currentNL = simState.preyToxinNLGrid.get(this.key) || 0;
-					simState.preyToxinNLGrid.set(this.key, currentNL + this.internalPreyToxinNL);
+					const currentNL = simState.preyToxinNLGrid.getByCoords(this.q, this.r) || 0;
+					simState.preyToxinNLGrid.setByCoords(this.q, this.r, currentNL + this.internalPreyToxinNL);
 					this.internalPreyToxinNL = 0;
 				}
 				if (this.internalPreyToxinL > 0) {
-					const currentL = simState.preyToxinLGrid.get(this.key) || 0;
-					simState.preyToxinLGrid.set(this.key, currentL + this.internalPreyToxinL);
+					const currentL = simState.preyToxinLGrid.getByCoords(this.q, this.r) || 0;
+					simState.preyToxinLGrid.setByCoords(this.q, this.r, currentL + this.internalPreyToxinL);
 					this.internalPreyToxinL = 0;
 				}
 			}
@@ -1998,63 +2331,6 @@
 			this.movementCooldown = this.getRandomMoveTime();
 		}
 
-		attemptAttackerT6SSFire(currentCellMap) {
-			if (this.type !== 'attacker' || this.t6ssFireCooldownTimer > 0) return null;
-
-			let chosenDirectionInfo;
-			const radius = simState.config.hexGridActualRadius;
-			const cachedNeighbors = neighborCache.get(this.key);
-			const occupiedNeighborInfos = [];
-
-			if (cachedNeighbors) {
-				const len = cachedNeighbors.length;
-				for (let i = 0; i < len; i++) {
-					const n = cachedNeighbors[i];
-					if (n.isValid) {
-						const cell = currentCellMap.get(n.key);
-						if (cell && !cell.isEffectivelyGone) {
-							occupiedNeighborInfos.push({
-								q: n.q,
-								r: n.r,
-								cell: cell,
-								direction: n.direction,
-								directionIndex: n.directionIndex
-							});
-						}
-					}
-				}
-			} else {
-				// Fallback if cache is missed
-				const neighborInfos = getNeighborInfos(this.q, this.r, currentCellMap);
-				const len = neighborInfos.length;
-				for (let i = 0; i < len; i++) {
-					const n = neighborInfos[i];
-					if (n.cell && !n.cell.isEffectivelyGone && isWithinHexBounds(n.q, n.r, radius)) {
-						occupiedNeighborInfos.push(n);
-					}
-				}
-			}
-
-			if (rng() < simState.config.attacker.t6ss.contactSensingBias && occupiedNeighborInfos.length > 0) {
-				chosenDirectionInfo = occupiedNeighborInfos[Math.floor(rng() * occupiedNeighborInfos.length)];
-			} else {
-				const randomIndex = Math.floor(rng() * AXIAL_DIRECTIONS.length);
-				chosenDirectionInfo = {
-					q: this.q + AXIAL_DIRECTIONS[randomIndex].q,
-					r: this.r + AXIAL_DIRECTIONS[randomIndex].r,
-					direction: AXIAL_DIRECTIONS[randomIndex], 
-					directionIndex: randomIndex
-				};
-			}
-			const isPreciseHit = rng() < simState.config.attacker.t6ss.precision;
-			return {
-				q: chosenDirectionInfo.q,
-				r: chosenDirectionInfo.r,
-				directionIndex: chosenDirectionInfo.directionIndex,
-				isPreciseHit: isPreciseHit
-			};
-		}
-
 		attemptDefenderRandomFire() {
 			if (this.t6ssRandomFireCooldownTimer > 0) return null;
 			if (rng() < simState.config.defender.randomFiring.chance) {
@@ -2076,11 +2352,14 @@
 				this.isRetaliating = false; this.retaliationTargetKey = null; this.retaliationsRemainingThisBurst = 0; return null;
 			}
 			this.retaliationsRemainingThisBurst--;
-			const parts = this.retaliationTargetKey.split(',');
+			const targetKey = this.retaliationTargetKey;
+			const comma = targetKey.indexOf(',');
+			const q = +(targetKey.slice(0, comma));
+			const r = +(targetKey.slice(comma + 1));
 			if (this.retaliationsRemainingThisBurst === 0) {
 				this.isRetaliating = false; this.retaliationTargetKey = null;
 			}
-			return { q: parseInt(parts[0]), r: parseInt(parts[1]) };
+			return { q, r };
 		}
 
 		receiveHit(attackerCell) {
@@ -2117,15 +2396,15 @@
 				} else return; 
 			} else if (this.type === 'attacker' && attackerType === 'defender') {
 				sensitivityConfig = simState.config.attacker.sensitivity;
-				resistanceConfig = { nonLyticResistanceChance: 0, lyticResistanceChance: 0 };
+				resistanceConfig = ZERO_RESISTANCE_CONFIG;
 				effectorConfig = simState.config.defender.t6ss;
 			} else if (this.type === 'defender' && attackerType === 'attacker') {
-				if (attackerCell) this.sensedAttackFromKey = `${attackerCell.q},${attackerCell.r}`;
+				if (attackerCell) this.sensedAttackFromKey = attackerCell.key;
 				sensitivityConfig = simState.config.defender.sensitivity;
 				resistanceConfig = simState.config.defender.sensitivity; 
 				effectorConfig = simState.config.attacker.t6ss;
 			} else if (this.type === 'defender' && attackerType === 'defender') {
-				if (attackerCell) this.sensedAttackFromKey = `${attackerCell.q},${attackerCell.r}`;
+				if (attackerCell) this.sensedAttackFromKey = attackerCell.key;
 				return;
 			} else return;
 
@@ -2373,7 +2652,8 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 			midpoint: parseFloat(preyCapsuleDerepressionMidpointInput.value),
             cooperativity: parseFloat(preyCapsuleCooperativityInput.value),
 			cooldownMin: parseInt(preyCapsuleCooldownMinInput.value),
-			cooldownMax: parseInt(preyCapsuleCooldownMaxInput.value)
+			cooldownMax: parseInt(preyCapsuleCooldownMaxInput.value),
+			inheritOnDivision: preyCapsuleInheritanceCheckbox ? Boolean(preyCapsuleInheritanceCheckbox.checked) : false
 		};
 		simState.config.prey.sensitivityToAttacker.nonLyticUnitsToDie = parseInt(preyNonLyticUnitsToDieAttInput.value);
 		simState.config.prey.sensitivityToAttacker.lyticUnitsToLyse = parseInt(preyLyticUnitsToLyseAttInput.value);
@@ -2720,12 +3000,9 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 	function drawHexagonOutline(targetCtx, x, y, visualHexRadius, strokeColor = EMPTY_COLOR_STROKE) {
 		if (visualHexRadius < 1) return;
 		targetCtx.beginPath();
-		for (let i = 0; i < 6; i++) {
-			const angle = Math.PI / 180 * (60 * i - 30); 
-			const px = x + visualHexRadius * Math.cos(angle);
-			const py = y + visualHexRadius * Math.sin(angle);
-			if (i === 0) targetCtx.moveTo(px, py);
-			else targetCtx.lineTo(px, py);
+		targetCtx.moveTo(x + visualHexRadius * HEX_COS[0], y + visualHexRadius * HEX_SIN[0]);
+		for (let i = 1; i < 6; i++) {
+			targetCtx.lineTo(x + visualHexRadius * HEX_COS[i], y + visualHexRadius * HEX_SIN[i]);
 		}
 		targetCtx.closePath();
 		targetCtx.strokeStyle = strokeColor;
@@ -2736,28 +3013,22 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 	function drawHexagon(targetCtx, x, y, cell, visualHexRadius, fillColor, firingsMap, strokeColor = EMPTY_COLOR_STROKE) {
 		if (visualHexRadius < 1) return;
 
-		const cellKey = `${cell.q},${cell.r}`;
-		if (cell.isEffectivelyGone && !simState.activeFiringsThisStep.has(cell.id)) return;
-
-		const hexPath = new Path2D();
-		const vertices = [];
-		for (let i = 0; i < 6; i++) {
-			const angle = Math.PI / 180 * (60 * i - 30);
-			const px = x + visualHexRadius * Math.cos(angle);
-			const py = y + visualHexRadius * Math.sin(angle);
-			vertices.push({x: px, y: py});
-			if (i === 0) hexPath.moveTo(px, py);
-			else hexPath.lineTo(px, py);
-		}
-		hexPath.closePath();
+		if (cell.isEffectivelyGone && !(firingsMap ? firingsMap.has(cell.id) : simState.activeFiringsThisStep.has(cell.id))) return;
 
 		if (!cell.isEffectivelyGone) {
 			// 1. Fill the main hexagon with its base color (e.g., blue for prey)
+			targetCtx.beginPath();
+			targetCtx.moveTo(x + visualHexRadius * HEX_COS[0], y + visualHexRadius * HEX_SIN[0]);
+			for (let i = 1; i < 6; i++) {
+				targetCtx.lineTo(x + visualHexRadius * HEX_COS[i], y + visualHexRadius * HEX_SIN[i]);
+			}
+			targetCtx.closePath();
 			targetCtx.fillStyle = fillColor;
-			targetCtx.fill(hexPath);
+			targetCtx.fill();
 
-            // 2. Draw the inner capsule OUTLINE if applicable
-            if (cell.type === 'prey' && cell.capsuleLayers > 0) {
+            // 2. Draw the inner capsule OUTLINE if applicable (skip heavy armor ring when maxProtection is 0%)
+            const maxCapProt = simState.config.prey.capsule.maxProtection;
+            if (cell.type === 'prey' && cell.capsuleLayers > 0 && maxCapProt > 0) {
 			    const originalLineWidth = Math.max(0.5, visualHexRadius * 0.05);
                 const capsuleLineWidth = originalLineWidth * (1 + cell.capsuleLayers * 0.5);
                 const capsuleRadius = visualHexRadius - (originalLineWidth * 1.5) - (capsuleLineWidth / 2);
@@ -2770,20 +3041,18 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
                 const r = Math.round(startColor.r + (endColor.r - startColor.r) * progress);
                 const g = Math.round(startColor.g + (endColor.g - startColor.g) * progress);
                 const b = Math.round(startColor.b + (endColor.b - startColor.b) * progress);
+                const protAlpha = Math.max(0.25, Math.min(1, maxCapProt / 100));
 
-                const capsulePath = new Path2D();
-                for (let i = 0; i < 6; i++) {
-                    const angle = Math.PI / 180 * (60 * i - 30);
-                    const px = x + capsuleRadius * Math.cos(angle);
-                    const py = y + capsuleRadius * Math.sin(angle);
-                    if (i === 0) capsulePath.moveTo(px, py);
-                    else capsulePath.lineTo(px, py);
+                targetCtx.beginPath();
+                targetCtx.moveTo(x + capsuleRadius * HEX_COS[0], y + capsuleRadius * HEX_SIN[0]);
+                for (let i = 1; i < 6; i++) {
+                    targetCtx.lineTo(x + capsuleRadius * HEX_COS[i], y + capsuleRadius * HEX_SIN[i]);
                 }
-                capsulePath.closePath();
+                targetCtx.closePath();
 
-                targetCtx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+                targetCtx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${protAlpha})`;
                 targetCtx.lineWidth = capsuleLineWidth;
-                targetCtx.stroke(capsulePath);
+                targetCtx.stroke();
             }
 
 			// 3. Draw the dot for dead/lysing cells on top of everything
@@ -2834,13 +3103,10 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 				const v1_idx = firingFaceVertexStartIndices[directionIndex];
 				const v2_idx = (v1_idx + 1) % 6;
 
-				const v1 = vertices[v1_idx];
-				const v2 = vertices[v2_idx];
-
 				targetCtx.beginPath();
 				targetCtx.moveTo(x, y);
-				targetCtx.lineTo(v1.x, v1.y);
-				targetCtx.lineTo(v2.x, v2.y);
+				targetCtx.lineTo(x + visualHexRadius * HEX_COS[v1_idx], y + visualHexRadius * HEX_SIN[v1_idx]);
+				targetCtx.lineTo(x + visualHexRadius * HEX_COS[v2_idx], y + visualHexRadius * HEX_SIN[v2_idx]);
 				targetCtx.closePath();
 				targetCtx.fillStyle = isPreciseShot ? FIRING_SECTOR_COLOR : MISS_FIRING_SECTOR_COLOR;
 				targetCtx.fill();
@@ -2849,9 +3115,15 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 
 		// 5. Finally, draw the main outer border for all cells
 		if (!cell.isEffectivelyGone) {
+			targetCtx.beginPath();
+			targetCtx.moveTo(x + visualHexRadius * HEX_COS[0], y + visualHexRadius * HEX_SIN[0]);
+			for (let i = 1; i < 6; i++) {
+				targetCtx.lineTo(x + visualHexRadius * HEX_COS[i], y + visualHexRadius * HEX_SIN[i]);
+			}
+			targetCtx.closePath();
 			targetCtx.lineWidth = Math.max(0.5, visualHexRadius * 0.05);
 			targetCtx.strokeStyle = strokeColor;
-			targetCtx.stroke(hexPath);
+			targetCtx.stroke();
 		}
 	}
 
@@ -2859,12 +3131,9 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 function drawFilledHexagon(targetCtx, x, y, visualHexRadius, fillColor) {
     if (visualHexRadius < 1) return;
     targetCtx.beginPath();
-    for (let i = 0; i < 6; i++) {
-        const angle = Math.PI / 180 * (60 * i - 30); 
-        const px = x + visualHexRadius * Math.cos(angle);
-        const py = y + visualHexRadius * Math.sin(angle);
-        if (i === 0) targetCtx.moveTo(px, py);
-        else targetCtx.lineTo(px, py);
+    targetCtx.moveTo(x + visualHexRadius * HEX_COS[0], y + visualHexRadius * HEX_SIN[0]);
+    for (let i = 1; i < 6; i++) {
+        targetCtx.lineTo(x + visualHexRadius * HEX_COS[i], y + visualHexRadius * HEX_SIN[i]);
     }
     targetCtx.closePath();
     targetCtx.fillStyle = fillColor;
@@ -2912,41 +3181,73 @@ function drawArenaOnContext(targetCtx, canvasWidth, canvasHeight, currentCells, 
     const maxAI = calculateTheoreticalMaxAI();
     const attackerAttractionThreshold = simState.config.attacker.movement.preyAiAttractionThreshold;
     const hasAIConfiguration = maxAI > 0 || attackerAttractionThreshold > 0;
+    const hasGetByCoordsCells = (typeof currentCells.getByCoords === 'function');
 
-    if (hasAIConfiguration) {
-        preyAiGrid.forEach((aiConcentration, key) => {
-            if (aiConcentration > 0) {
-                const cellAtKey = currentCells.get(key);
-                if (!cellAtKey || cellAtKey.isEffectivelyGone) {
-                    const [q_str, r_str] = key.split(',');
-                    const q = parseInt(q_str, 10);
-                    const r = parseInt(r_str, 10);
-                    if (isWithinHexBounds(q, r, logicalGridRadius)) {
-                        const coords = isMainCanvas ? pixelCoordinatesCache.get(key) : null;
-                        const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
-                        let alpha = 0.0;
-                        if (maxAI > 0 && aiConcentration > maxAI / 20) {
-                            alpha = 0.2;
-                        } else if (attackerAttractionThreshold > 0 && aiConcentration > attackerAttractionThreshold) {
-                            alpha = 0.1;
-                        }
+    if (hasAIConfiguration && preyAiGrid) {
+        if (typeof preyAiGrid.getByCoords === 'function') {
+            if (preyAiGrid.hasNonZero && preyAiGrid.minQ <= preyAiGrid.maxQ) {
+                const qStart = Math.max(-logicalGridRadius, preyAiGrid.minQ);
+                const qEnd = Math.min(logicalGridRadius, preyAiGrid.maxQ);
+                const canUseCoordCache = isMainCanvas && coordKeyCache && coordKeyCache.length === preyAiGrid.maxCells;
+                for (let q = qStart; q <= qEnd; q++) {
+                    const rStart = Math.max(-logicalGridRadius, -q - logicalGridRadius, preyAiGrid.minR);
+                    const rEnd = Math.min(logicalGridRadius, -q + logicalGridRadius, preyAiGrid.maxR);
+                    for (let r = rStart; r <= rEnd; r++) {
+                        const aiConcentration = preyAiGrid.getByCoords(q, r);
+                        if (aiConcentration > 0) {
+                            const cellAtKey = hasGetByCoordsCells ? currentCells.getByCoords(q, r) : currentCells.get(`${q},${r}`);
+                            if (!cellAtKey || cellAtKey.isEffectivelyGone) {
+                                let coords = null;
+                                if (isMainCanvas) {
+                                    const cacheKey = canUseCoordCache ? coordKeyCache[preyAiGrid.getIndex(q, r)] : `${q},${r}`;
+                                    coords = pixelCoordinatesCache.get(cacheKey);
+                                }
+                                const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
+                                let alpha = 0.0;
+                                if (maxAI > 0 && aiConcentration > maxAI / 20) {
+                                    alpha = 0.2;
+                                } else if (attackerAttractionThreshold > 0 && aiConcentration > attackerAttractionThreshold) {
+                                    alpha = 0.1;
+                                }
 
-                        if (alpha > 0) {
-                            const fillColor = `rgba(37, 99, 235, ${alpha})`;
-                            drawFilledHexagon(targetCtx, x, y, visualHexRadius, fillColor);
+                                if (alpha > 0) {
+                                    drawFilledHexagon(targetCtx, x, y, visualHexRadius, `rgba(37, 99, 235, ${alpha})`);
+                                }
+                            }
                         }
                     }
                 }
             }
-        });
+        } else {
+            preyAiGrid.forEach((aiConcentration, key) => {
+                if (aiConcentration > 0) {
+                    const cellAtKey = currentCells.get(key);
+                    if (!cellAtKey || cellAtKey.isEffectivelyGone) {
+                        const [q_str, r_str] = key.split(',');
+                        const q = parseInt(q_str, 10);
+                        const r = parseInt(r_str, 10);
+                        if (isWithinHexBounds(q, r, logicalGridRadius)) {
+                            const coords = isMainCanvas ? pixelCoordinatesCache.get(key) : null;
+                            const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
+                            let alpha = 0.0;
+                            if (maxAI > 0 && aiConcentration > maxAI / 20) {
+                                alpha = 0.2;
+                            } else if (attackerAttractionThreshold > 0 && aiConcentration > attackerAttractionThreshold) {
+                                alpha = 0.1;
+                            }
+
+                            if (alpha > 0) {
+                                drawFilledHexagon(targetCtx, x, y, visualHexRadius, `rgba(37, 99, 235, ${alpha})`);
+                            }
+                        }
+                    }
+                }
+            });
+        }
     }
 
     // Draw Prey Toxin overlays (combined from NL and L grids)
     if (preyToxinNLGrid || preyToxinLGrid) {
-        const uniqueToxinKeys = new Set();
-        if (preyToxinNLGrid) preyToxinNLGrid.forEach((val, key) => { if (val >= 1) uniqueToxinKeys.add(key); });
-        if (preyToxinLGrid) preyToxinLGrid.forEach((val, key) => { if (val >= 1) uniqueToxinKeys.add(key); });
-
         const pNL = simState.config.prey.toxinNL.productionRate || 0;
         const dNL = simState.config.prey.toxinNL.degradationRate; // decimal
         const maxNL = (pNL > 0 && dNL > 0) ? (pNL / dNL) : 0;
@@ -2955,38 +3256,87 @@ function drawArenaOnContext(targetCtx, canvasWidth, canvasHeight, currentCells, 
         const dL = simState.config.prey.toxinL.degradationRate; // decimal
         const maxL = (pL > 0 && dL > 0) ? (pL / dL) : 0;
 
-        uniqueToxinKeys.forEach(key => {
-            const cellAtKey = currentCells.get(key);
-            if (!cellAtKey || cellAtKey.isEffectivelyGone) {
-                const [q_str, r_str] = key.split(',');
-                const q = parseInt(q_str, 10);
-                const r = parseInt(r_str, 10);
-                if (isWithinHexBounds(q, r, logicalGridRadius)) {
-                    const nlVal = preyToxinNLGrid ? (preyToxinNLGrid.get(key) || 0) : 0;
-                    const lVal = preyToxinLGrid ? (preyToxinLGrid.get(key) || 0) : 0;
-                    const maxVal = Math.max(nlVal, lVal);
+        const threshNL = (maxNL === Infinity || maxNL <= 0) ? 10 : (maxNL / 20);
+        const threshL = (maxL === Infinity || maxL <= 0) ? 10 : (maxL / 20);
 
-                    let alpha = 0.0;
-                    if (maxVal >= 1) {
-                        alpha = 0.18;
+        const nlIsFloat = !preyToxinNLGrid || typeof preyToxinNLGrid.getByCoords === 'function';
+        const lIsFloat = !preyToxinLGrid || typeof preyToxinLGrid.getByCoords === 'function';
 
-                        const threshNL = (maxNL === Infinity || maxNL <= 0) ? 10 : (maxNL / 20);
-                        const threshL = (maxL === Infinity || maxL <= 0) ? 10 : (maxL / 20);
+        if (nlIsFloat && lIsFloat) {
+            const nlActive = Boolean(preyToxinNLGrid && preyToxinNLGrid.hasNonZero && preyToxinNLGrid.minQ <= preyToxinNLGrid.maxQ);
+            const lActive = Boolean(preyToxinLGrid && preyToxinLGrid.hasNonZero && preyToxinLGrid.minQ <= preyToxinLGrid.maxQ);
+            if (nlActive || lActive) {
+                let qMin = logicalGridRadius, qMax = -logicalGridRadius;
+                let rMinBound = logicalGridRadius, rMaxBound = -logicalGridRadius;
+                if (nlActive) {
+                    if (preyToxinNLGrid.minQ < qMin) qMin = preyToxinNLGrid.minQ;
+                    if (preyToxinNLGrid.maxQ > qMax) qMax = preyToxinNLGrid.maxQ;
+                    if (preyToxinNLGrid.minR < rMinBound) rMinBound = preyToxinNLGrid.minR;
+                    if (preyToxinNLGrid.maxR > rMaxBound) rMaxBound = preyToxinNLGrid.maxR;
+                }
+                if (lActive) {
+                    if (preyToxinLGrid.minQ < qMin) qMin = preyToxinLGrid.minQ;
+                    if (preyToxinLGrid.maxQ > qMax) qMax = preyToxinLGrid.maxQ;
+                    if (preyToxinLGrid.minR < rMinBound) rMinBound = preyToxinLGrid.minR;
+                    if (preyToxinLGrid.maxR > rMaxBound) rMaxBound = preyToxinLGrid.maxR;
+                }
+                qMin = Math.max(-logicalGridRadius, qMin);
+                qMax = Math.min(logicalGridRadius, qMax);
+                const refGrid = nlActive ? preyToxinNLGrid : preyToxinLGrid;
+                const canUseCoordCache = isMainCanvas && coordKeyCache && coordKeyCache.length === refGrid.maxCells;
 
-                        if (nlVal >= threshNL || lVal >= threshL) {
-                            alpha = 0.40;
+                for (let q = qMin; q <= qMax; q++) {
+                    const rStart = Math.max(-logicalGridRadius, -q - logicalGridRadius, rMinBound);
+                    const rEnd = Math.min(logicalGridRadius, -q + logicalGridRadius, rMaxBound);
+                    for (let r = rStart; r <= rEnd; r++) {
+                        const nlVal = nlActive ? preyToxinNLGrid.getByCoords(q, r) : 0;
+                        const lVal = lActive ? preyToxinLGrid.getByCoords(q, r) : 0;
+                        if (nlVal >= 1 || lVal >= 1) {
+                            const cellAtKey = hasGetByCoordsCells ? currentCells.getByCoords(q, r) : currentCells.get(`${q},${r}`);
+                            if (!cellAtKey || cellAtKey.isEffectivelyGone) {
+                                const alpha = (nlVal >= threshNL || lVal >= threshL) ? 0.40 : 0.18;
+                                let coords = null;
+                                if (isMainCanvas) {
+                                    const cacheKey = canUseCoordCache ? coordKeyCache[refGrid.getIndex(q, r)] : `${q},${r}`;
+                                    coords = pixelCoordinatesCache.get(cacheKey);
+                                }
+                                const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
+                                drawFilledHexagon(targetCtx, x, y, visualHexRadius, `rgba(34, 197, 94, ${alpha})`);
+                            }
                         }
-                    }
-
-                    if (alpha > 0) {
-                        const coords = isMainCanvas ? pixelCoordinatesCache.get(key) : null;
-                        const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
-                        const fillColor = `rgba(34, 197, 94, ${alpha})`;
-                        drawFilledHexagon(targetCtx, x, y, visualHexRadius, fillColor);
                     }
                 }
             }
-        });
+        } else {
+            const uniqueToxinKeys = new Set();
+            if (preyToxinNLGrid) preyToxinNLGrid.forEach((val, key) => { if (val >= 1) uniqueToxinKeys.add(key); });
+            if (preyToxinLGrid) preyToxinLGrid.forEach((val, key) => { if (val >= 1) uniqueToxinKeys.add(key); });
+
+            uniqueToxinKeys.forEach(key => {
+                const cellAtKey = currentCells.get(key);
+                if (!cellAtKey || cellAtKey.isEffectivelyGone) {
+                    const [q_str, r_str] = key.split(',');
+                    const q = parseInt(q_str, 10);
+                    const r = parseInt(r_str, 10);
+                    if (isWithinHexBounds(q, r, logicalGridRadius)) {
+                        const nlVal = preyToxinNLGrid ? (preyToxinNLGrid.get(key) || 0) : 0;
+                        const lVal = preyToxinLGrid ? (preyToxinLGrid.get(key) || 0) : 0;
+                        const maxVal = Math.max(nlVal, lVal);
+
+                        let alpha = 0.0;
+                        if (maxVal >= 1) {
+                            alpha = (nlVal >= threshNL || lVal >= threshL) ? 0.40 : 0.18;
+                        }
+
+                        if (alpha > 0) {
+                            const coords = isMainCanvas ? pixelCoordinatesCache.get(key) : null;
+                            const { x, y } = coords || axialToPixel(q, r, visualHexRadius, offsetX, offsetY);
+                            drawFilledHexagon(targetCtx, x, y, visualHexRadius, `rgba(34, 197, 94, ${alpha})`);
+                        }
+                    }
+                }
+            });
+        }
     }
 
     // This part for drawing the cells on top remains the same
@@ -3025,9 +3375,10 @@ function drawArenaOnContext(targetCtx, canvasWidth, canvasHeight, currentCells, 
 
 		// Barriers are not counted in these dynamic stats
 		const currentGridRadius = simState.config.hexGridActualRadius;
+		const skipBoundsCheck = (simState.cells.allInBounds === true && simState.cells.radius === currentGridRadius);
 		simState.cells.forEach(cell => {
-			if (cell.type === 'barrier') return; // Skip barriers for these counts
-			if (!isWithinHexBounds(cell.q, cell.r, currentGridRadius) || cell.isEffectivelyGone) return; 
+			if (cell.type === 'barrier' || cell.isEffectivelyGone) return; // Skip barriers and lysed cells
+			if (!skipBoundsCheck && !isWithinHexBounds(cell.q, cell.r, currentGridRadius)) return; 
 
 			if (cell.isDead || cell.isLysing) {
 				if (cell.type === 'attacker') deadLysingAttackerCount++;
@@ -3258,7 +3609,24 @@ function drawArenaOnContext(targetCtx, canvasWidth, canvasHeight, currentCells, 
 		});
 
 		// Hide/Show defender-specific report lines based on cell presence
-		const hasDefendersInArena = Array.from(simState.cells.values()).some(cell => cell.type === 'defender');
+		let hasDefendersInArena = false;
+		if (simState.cells.insertionList) {
+			const arr = simState.cells.insertionList;
+			for (let i = 0; i < arr.length; i++) {
+				const c = arr[i];
+				if (c !== null && c.type === 'defender') {
+					hasDefendersInArena = true;
+					break;
+				}
+			}
+		} else {
+			for (const cell of simState.cells.values()) {
+				if (cell.type === 'defender') {
+					hasDefendersInArena = true;
+					break;
+				}
+			}
+		}
 		if (reportDefendersRemainingContainer) reportDefendersRemainingContainer.classList.toggle('hidden', !hasDefendersInArena);
 		if (reportDeadLysingDefendersContainer) reportDeadLysingDefendersContainer.classList.toggle('hidden', !hasDefendersInArena);
 		if (reportCumulativeDefKilledContainer) reportCumulativeDefKilledContainer.classList.toggle('hidden', !hasDefendersInArena);
@@ -4117,6 +4485,7 @@ stopButton.addEventListener('click', () => {
 				else if (slider.id === 'capsuleTimeSlider') { simState.activePresetConfig.capsuleLayerTime = parseInt(slider.value); capsuleTimeDisplay.textContent = `${slider.value} min`; }
 				else if (slider.id === 'capsuleFillSlider') { simState.activePresetConfig.capsuleFillPercent = parseInt(slider.value); updateSliderDisplay(slider, capsuleFillDisplay, null); }
 				else if (slider.id === 'capsuleAttPreyRatioSlider') { simState.activePresetConfig.capsuleAttPreyRatioIndex = parseInt(slider.value); updateSliderDisplay(slider, capsuleRatioDisplay, ratioMap); }
+				else if (slider.id === 'capsuleInheritanceCheckbox') { simState.activePresetConfig.capsuleInheritance = slider.checked; }
 			} else if (group === 'predation') {
 				if (slider.id === 'predationLysesPerRepSlider') { simState.activePresetConfig.predationLysesPerRep = parseInt(slider.value); predationLysesPerRepDisplay.textContent = slider.value; }
 				else if (slider.id === 'predationFillSlider') { simState.activePresetConfig.predationFillPercent = parseInt(slider.value); updateSliderDisplay(slider, predationFillDisplay, null); }
@@ -4176,6 +4545,8 @@ stopButton.addEventListener('click', () => {
 				} else if (slider.id === 'attackerQSAttPreyRatioSlider') {
 					simState.activePresetConfig.attackerQSAttPreyRatioIndex = value;
 					updateSliderDisplay(slider, attackerQSRatioDisplay, ratioMap);
+				} else if (slider.id === 'preyQSInheritCapsuleCheckbox') {
+					simState.activePresetConfig.preyQSInheritCapsule = slider.checked;
 				}
 			}
 			
@@ -4240,8 +4611,18 @@ stopButton.addEventListener('click', () => {
 				else if (slider.id === 'brAttPredationCheckbox') { simState.activePresetConfig.brAttPredation = checked; }
 				else if (slider.id === 'brPreyMovementCheckbox') { simState.activePresetConfig.brPreyMovement = checked; }
 				else if (slider.id === 'brPreyAiCheckbox') { simState.activePresetConfig.brPreyAi = checked; }
-				else if (slider.id === 'brPreyCapsuleCheckbox') { simState.activePresetConfig.brPreyCapsule = checked; }
-				else if (slider.id === 'brPreyToxinCheckbox') { simState.activePresetConfig.brPreyToxin = checked; }
+				else if (slider.id === 'brPreyCapsuleCheckbox') {
+					simState.activePresetConfig.brPreyCapsule = checked;
+					if (brPreyCapsuleInheritCheckbox) brPreyCapsuleInheritCheckbox.disabled = !checked;
+				}
+				else if (slider.id === 'brPreyCapsuleInheritCheckbox') { simState.activePresetConfig.brPreyCapsuleInherit = checked; }
+				else if (slider.id === 'brPreyToxinCheckbox') {
+					simState.activePresetConfig.brPreyToxin = checked;
+					if (brPreyToxinStartProbabilitySlider) {
+						brPreyToxinStartProbabilitySlider.disabled = !checked;
+						brPreyToxinStartProbabilitySlider.classList.toggle('opacity-50', !checked);
+					}
+				}
 				else if (slider.id === 'brDefMovementCheckbox') { simState.activePresetConfig.brDefMovement = checked; }
 				else if (slider.id === 'brDefPredationCheckbox') { simState.activePresetConfig.brDefPredation = checked; }
 			}
@@ -4268,6 +4649,7 @@ stopButton.addEventListener('click', () => {
 		capsuleTimeDisplay.textContent = `${simState.activePresetConfig.capsuleLayerTime} min`;
 		updateSliderDisplay(capsuleFillSlider, capsuleFillDisplay, null, simState.activePresetConfig.capsuleFillPercent);
 		updateSliderDisplay(capsuleAttPreyRatioSlider, capsuleRatioDisplay, ratioMap, simState.activePresetConfig.capsuleAttPreyRatioIndex);
+		if (capsuleInheritanceCheckbox) capsuleInheritanceCheckbox.checked = Boolean(simState.activePresetConfig.capsuleInheritance);
 		// Preset 6: Predation
 		document.querySelectorAll('#presetGroupPredation .preset-select-button').forEach(btn => btn.classList.toggle('active-preset-subtype', btn.dataset.type === simState.activePresetConfig.predationEffectorType));
 		predationLysesPerRepSlider.value = simState.activePresetConfig.predationLysesPerRep;
@@ -4303,6 +4685,7 @@ stopButton.addEventListener('click', () => {
 
 		updateSliderDisplay(attackerQSArenaFillSlider, attackerQSArenaFillDisplay, null, simState.activePresetConfig.attackerQSFillPercent);
 		updateSliderDisplay(attackerQSAttPreyRatioSlider, attackerQSRatioDisplay, ratioMap, simState.activePresetConfig.attackerQSAttPreyRatioIndex);
+		if (preyQSInheritCapsuleCheckbox) preyQSInheritCapsuleCheckbox.checked = Boolean(simState.activePresetConfig.preyQSInheritCapsule);
 		
 		// Preset 9: Prey Toxin Production
 		preyToxinArenaRadiusSlider.value = simState.activePresetConfig.preyToxinArenaRadius;
@@ -4350,7 +4733,15 @@ stopButton.addEventListener('click', () => {
 		brPreyMovementCheckbox.checked = simState.activePresetConfig.brPreyMovement;
 		brPreyAiCheckbox.checked = simState.activePresetConfig.brPreyAi;
 		brPreyCapsuleCheckbox.checked = simState.activePresetConfig.brPreyCapsule;
+		if (brPreyCapsuleInheritCheckbox) {
+			brPreyCapsuleInheritCheckbox.checked = Boolean(simState.activePresetConfig.brPreyCapsuleInherit);
+			brPreyCapsuleInheritCheckbox.disabled = !simState.activePresetConfig.brPreyCapsule;
+		}
 		brPreyToxinCheckbox.checked = simState.activePresetConfig.brPreyToxin;
+		if (brPreyToxinStartProbabilitySlider) {
+			brPreyToxinStartProbabilitySlider.disabled = !simState.activePresetConfig.brPreyToxin;
+			brPreyToxinStartProbabilitySlider.classList.toggle('opacity-50', !simState.activePresetConfig.brPreyToxin);
+		}
 		
 		const brToxinStartProbVal = simState.activePresetConfig.brPreyToxinStartProb !== undefined ? simState.activePresetConfig.brPreyToxinStartProb : 0.01;
 		const brToxinStartProbIndex = BR_TOXIN_START_PROB_VALUES.indexOf(brToxinStartProbVal);
@@ -4390,6 +4781,9 @@ stopButton.addEventListener('click', () => {
 	applyActivePresetButton.addEventListener('click', async () => {
 		const group = simState.activePresetConfig.group;
 		const config = simState.activePresetConfig; // User's UI choices
+
+		// 0. Reset all parameters to master defaults so previous preset choices cannot leak (CFG-07)
+		applySettingsObject(SIMULATION_DEFAULTS);
 
 		// 1. Get the baseline overrides from config and apply them
 		const baselineOverrides = PRESET_OVERRIDES[group] || {};
@@ -4482,9 +4876,34 @@ stopButton.addEventListener('click', () => {
 	}
 
 function captureFullState() {
-    // We will now create the optimized object FIRST, and then measure IT.
-    
     // 1. Create the final, optimized object that will be stored.
+    const serializedCells = [];
+    for (const c of simState.cells.values()) {
+        serializedCells.push([
+            c.q, c.r, TYPE_TO_INT[c.type], c.idNum !== undefined ? c.idNum : 0,
+            c.movementCooldown, c.replicationCooldown,
+            c.accumulatedNonLyticToxins, c.accumulatedLyticToxins,
+            c.accumulatedPreyToxinNL, c.accumulatedPreyToxinL,
+            c.isDead, c.isLysing, c.lysisTimer, c.isEffectivelyGone,
+            c.t6ssFireCooldownTimer,
+            c.sensedAttackFromKey, c.isRetaliating, c.retaliationTargetKey,
+            c.retaliationsRemainingThisBurst, c.currentMaxRetaliationsForBurst,
+            c.t6ssRandomFireCooldownTimer,
+            c.capsuleLayers, c.capsuleCooldown, c.isFormingCapsule,
+            c.kills, c.lyses,
+            c.claimedReplicationRewards,
+            c.internalPreyToxinNL, c.internalPreyToxinL, c.isPreyToxinProducer,
+            c.preyToxinLysisThreshold,
+            c.continuousToxinProduced
+        ]);
+    }
+
+    const attackerAiGrid = simState.attackerAiGrid.entries();
+    const preyAiGrid = simState.preyAiGrid.entries();
+    const preyToxinNLGrid = simState.preyToxinNLGrid.entries();
+    const preyToxinLGrid = simState.preyToxinLGrid.entries();
+    const activeFirings = Array.from(simState.activeFiringsThisStep.entries());
+
     const optimizedStep = {
         simulationStepCount: simState.simulationStepCount,
         rngDrawCountAtStep: simState.rngDrawCount,
@@ -4498,30 +4917,18 @@ function captureFullState() {
         firingsThisStep: simState.firingsThisStep,
         killedThisStep: { ...simState.killedThisStep },
         lysedThisStep: { ...simState.lysedThisStep },
-        activeFiringsThisStep: Array.from(simState.activeFiringsThisStep.entries()),
-        attackerAiGrid: Array.from(simState.attackerAiGrid.entries()),
-        preyAiGrid: Array.from(simState.preyAiGrid.entries()),
-        preyToxinNLGrid: Array.from(simState.preyToxinNLGrid.entries()),
-        preyToxinLGrid: Array.from(simState.preyToxinLGrid.entries()),
-        cells: Array.from(simState.cells.values()).map(cellObject => {
-            const valueArray = [];
-            for (const schemaKey of CELL_SCHEMA) {
-                if (schemaKey === 'type') {
-                    valueArray.push(TYPE_TO_INT[cellObject.type]);
-                } else if (schemaKey === 'id_num') {
-                    const idParts = cellObject.id.split('-');
-                    valueArray.push(idParts.length > 1 ? parseInt(idParts[idParts.length - 1], 10) : 0);
-                } else {
-                    valueArray.push(cellObject[schemaKey]);
-                }
-            }
-            return valueArray;
-        }),
+        activeFiringsThisStep: activeFirings,
+        attackerAiGrid: attackerAiGrid,
+        preyAiGrid: preyAiGrid,
+        preyToxinNLGrid: preyToxinNLGrid,
+        preyToxinLGrid: preyToxinLGrid,
+        cells: serializedCells,
         isOffloaded: false
     };
 
-    // 2. NOW, measure the size of the ACTUAL object we are about to store.
-    const stepSizeInBytes = JSON.stringify(optimizedStep).length;
+    // 2. Estimate memory size in O(1) to avoid expensive full JSON serialization just for flush thresholds.
+    const gridEntryCount = attackerAiGrid.length + preyAiGrid.length + preyToxinNLGrid.length + preyToxinLGrid.length;
+    const stepSizeInBytes = 512 + (serializedCells.length * 120) + (gridEntryCount * 22) + (activeFirings.length * 48);
     simState.capturedHistoryTotalSize += stepSizeInBytes;
 
     // 3. Store the optimized object in RAM Map.
@@ -4624,92 +5031,273 @@ function rehydrateOptimizedStep(inputObject) {
 let _sharedNextAiGrid = null;
 
 function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin = false) {
-    if (qsConfig.diffusionRate <= 0 && qsConfig.degradationRate <= 0) {
-        return currentAiGrid; // Skip calculations if there's nothing to do
+    if ((qsConfig.diffusionRate <= 0 && qsConfig.degradationRate <= 0) || !currentAiGrid.hasNonZero || currentAiGrid.minQ > currentAiGrid.maxQ) {
+        return currentAiGrid; // Skip calculations if there's nothing to diffuse/degrade
     }
 
-    if (!_sharedNextAiGrid || _sharedNextAiGrid.radius !== gridRadius) {
-        _sharedNextAiGrid = new FloatGrid(gridRadius);
-    }
-    
-    // We are going to write the results into _sharedNextAiGrid
     const currArr = currentAiGrid.grid;
-    const nextArr = _sharedNextAiGrid.grid;
-    // Fast path: use direct array if available
-    const cellsArr = typeof allCellsMap.getByCoords === 'function' ? allCellsMap.grid : undefined; 
-    const length = currArr.length;
+    const nextArr = currentAiGrid.nextGrid;
+    const w = currentAiGrid.width;
+    const R = gridRadius;
+
+    // Clear only rows touched during the previous step on nextArr
+    const pMinQ = currentAiGrid.prevMinQ;
+    const pMaxQ = currentAiGrid.prevMaxQ;
+    if (pMinQ <= pMaxQ) {
+        const pMinR = currentAiGrid.prevMinR;
+        const pMaxR = currentAiGrid.prevMaxR;
+        for (let q = pMinQ; q <= pMaxQ; q++) {
+            const rLo = Math.max(pMinR, -R, -q - R);
+            const rHi = Math.min(pMaxR, R, -q + R);
+            if (rLo <= rHi) {
+                const rowBase = (q + R) * w + R;
+                nextArr.fill(0, rowBase + rLo, rowBase + rHi + 1);
+            }
+        }
+    }
 
     const diffRate = qsConfig.diffusionRate;
-    const degRate = qsConfig.degradationRate;
+    const oneMinusDeg = 1 - qsConfig.degradationRate;
+    const minWrite = isToxin ? 0.01 : 4.9e-6;
+    const nCache = neighborCacheIdx;
+    const bMask = allCellsMap && allCellsMap.barrierMask;
+    const hasBarriers = Boolean(bMask && allCellsMap.barrierCount > 0);
 
-    // Fast clear of the next array buffer
-    nextArr.fill(0);
+    // Dilate active bounding box by 1 hex (clamped to [-R..R])
+    const qStart = Math.max(-R, currentAiGrid.minQ - 1);
+    const qEnd = Math.min(R, currentAiGrid.maxQ + 1);
+    const rBoundMin = Math.max(-R, currentAiGrid.minR - 1);
+    const rBoundMax = Math.min(R, currentAiGrid.maxR + 1);
 
-    for (let i = 0; i < length; i++) {
-        let C_key_old = currArr[i];
-        
-        // Match original script.js exactly
-        const cell = cellsArr ? cellsArr[i] : undefined;
+    let anyWritten = false;
+    let newMinQ = R + 1, newMaxQ = -R - 1;
+    let newMinR = R + 1, newMaxR = -R - 1;
 
-        if (cell !== undefined && cell !== null && cell.type === 'barrier') {
-            continue; 
-        }
+    const o0 = w;
+    const o1 = w - 1;
+    const o2 = -1;
+    const o3 = -w;
+    const o4 = -w + 1;
+    const o5 = 1;
 
-        if (C_key_old < 1e-6 && cell === undefined) {
-            let hasNeighborSource = false;
-            for (let dir = 0; dir < 6; dir++) {
-                const nIndex = neighborCacheIdx[i * 6 + dir];
-                if (nIndex !== -1 && currArr[nIndex] > 1e-6) {
-                    hasNeighborSource = true;
-                    break;
+    if (!hasBarriers && nCache) {
+        for (let q = qStart; q <= qEnd; q++) {
+            const rHexMin = Math.max(-R, -q - R);
+            const rHexMax = Math.min(R, -q + R);
+            const rLo = Math.max(rBoundMin, rHexMin);
+            const rHi = Math.min(rBoundMax, rHexMax);
+            if (rLo > rHi) continue;
+
+            const rowBase = (q + R) * w + R;
+
+            if (q === -R || q === R) {
+                for (let r = rLo; r <= rHi; r++) {
+                    const i = rowBase + r;
+                    const C_key_old = currArr[i];
+                    const base = i * 6;
+                    if (C_key_old === 0) {
+                        let anyNb = false;
+                        for (let dir = 0; dir < 6; dir++) {
+                            const nIndex = nCache[base + dir];
+                            if (nIndex !== -1 && currArr[nIndex] !== 0) { anyNb = true; break; }
+                        }
+                        if (!anyNb) continue;
+                    }
+                    let net = 0;
+                    for (let dir = 0; dir < 6; dir++) {
+                        const nIndex = nCache[base + dir];
+                        if (nIndex !== -1) net += diffRate * (currArr[nIndex] - C_key_old);
+                    }
+                    const newC = (C_key_old + net) * oneMinusDeg;
+                    if (newC >= minWrite) {
+                        const finalC = Math.round(newC * 1e5) / 1e5;
+                        if (finalC > 0) {
+                            nextArr[i] = finalC;
+                            anyWritten = true;
+                            if (q < newMinQ) newMinQ = q;
+                            if (q > newMaxQ) newMaxQ = q;
+                            if (r < newMinR) newMinR = r;
+                            if (r > newMaxR) newMaxR = r;
+                        }
+                    }
                 }
-            }
-            if (!hasNeighborSource) continue;
-        }
-
-        let netChangeForKey = 0;
-        for (let dir = 0; dir < 6; dir++) {
-            const nIndex = neighborCacheIdx[i * 6 + dir];
-            let C_neighbor_old = 0;
-            let isNeighborBlocked = false;
-
-            if (nIndex === -1) {
-                isNeighborBlocked = true;
             } else {
-                const neighborCell = cellsArr ? cellsArr[nIndex] : undefined;
-                if (neighborCell !== undefined && neighborCell !== null && neighborCell.type === 'barrier') {
-                    isNeighborBlocked = true;
-                } else {
-                    C_neighbor_old = currArr[nIndex];
+                // Left boundary hex of row (if included)
+                if (rLo === rHexMin) {
+                    const i = rowBase + rHexMin;
+                    const C_key_old = currArr[i];
+                    const base = i * 6;
+                    let skip = false;
+                    if (C_key_old === 0) {
+                        let anyNb = false;
+                        for (let dir = 0; dir < 6; dir++) {
+                            const nIndex = nCache[base + dir];
+                            if (nIndex !== -1 && currArr[nIndex] !== 0) { anyNb = true; break; }
+                        }
+                        if (!anyNb) skip = true;
+                    }
+                    if (!skip) {
+                        let net = 0;
+                        for (let dir = 0; dir < 6; dir++) {
+                            const nIndex = nCache[base + dir];
+                            if (nIndex !== -1) net += diffRate * (currArr[nIndex] - C_key_old);
+                        }
+                        const newC = (C_key_old + net) * oneMinusDeg;
+                        if (newC >= minWrite) {
+                            const finalC = Math.round(newC * 1e5) / 1e5;
+                            if (finalC > 0) {
+                                nextArr[i] = finalC;
+                                anyWritten = true;
+                                if (q < newMinQ) newMinQ = q;
+                                if (q > newMaxQ) newMaxQ = q;
+                                if (rHexMin < newMinR) newMinR = rHexMin;
+                                if (rHexMin > newMaxR) newMaxR = rHexMin;
+                            }
+                        }
+                    }
+                }
+
+                // Interior hexes: all 6 neighbors guaranteed in bounds at constant offsets
+                const intLo = Math.max(rLo, rHexMin + 1);
+                const intHi = Math.min(rHi, rHexMax - 1);
+                for (let r = intLo; r <= intHi; r++) {
+                    const i = rowBase + r;
+                    const c = currArr[i];
+                    const v0 = currArr[i + o0], v1 = currArr[i + o1], v2 = currArr[i + o2],
+                          v3 = currArr[i + o3], v4 = currArr[i + o4], v5 = currArr[i + o5];
+                    if (c === 0 && v0 === 0 && v1 === 0 && v2 === 0 && v3 === 0 && v4 === 0 && v5 === 0) continue;
+
+                    let net = 0;
+                    net += diffRate * (v0 - c);
+                    net += diffRate * (v1 - c);
+                    net += diffRate * (v2 - c);
+                    net += diffRate * (v3 - c);
+                    net += diffRate * (v4 - c);
+                    net += diffRate * (v5 - c);
+                    const newC = (c + net) * oneMinusDeg;
+                    if (newC >= minWrite) {
+                        const finalC = Math.round(newC * 1e5) / 1e5;
+                        if (finalC > 0) {
+                            nextArr[i] = finalC;
+                            anyWritten = true;
+                            if (q < newMinQ) newMinQ = q;
+                            if (q > newMaxQ) newMaxQ = q;
+                            if (r < newMinR) newMinR = r;
+                            if (r > newMaxR) newMaxR = r;
+                        }
+                    }
+                }
+
+                // Right boundary hex of row (if included and distinct from left)
+                if (rHi === rHexMax && rHexMax > rHexMin) {
+                    const i = rowBase + rHexMax;
+                    const C_key_old = currArr[i];
+                    const base = i * 6;
+                    let skip = false;
+                    if (C_key_old === 0) {
+                        let anyNb = false;
+                        for (let dir = 0; dir < 6; dir++) {
+                            const nIndex = nCache[base + dir];
+                            if (nIndex !== -1 && currArr[nIndex] !== 0) { anyNb = true; break; }
+                        }
+                        if (!anyNb) skip = true;
+                    }
+                    if (!skip) {
+                        let net = 0;
+                        for (let dir = 0; dir < 6; dir++) {
+                            const nIndex = nCache[base + dir];
+                            if (nIndex !== -1) net += diffRate * (currArr[nIndex] - C_key_old);
+                        }
+                        const newC = (C_key_old + net) * oneMinusDeg;
+                        if (newC >= minWrite) {
+                            const finalC = Math.round(newC * 1e5) / 1e5;
+                            if (finalC > 0) {
+                                nextArr[i] = finalC;
+                                anyWritten = true;
+                                if (q < newMinQ) newMinQ = q;
+                                if (q > newMaxQ) newMaxQ = q;
+                                if (rHexMax < newMinR) newMinR = rHexMax;
+                                if (rHexMax > newMaxR) newMaxR = rHexMax;
+                            }
+                        }
+                    }
                 }
             }
-
-            if (!isNeighborBlocked) {
-                netChangeForKey += diffRate * (C_neighbor_old - C_key_old);
-            }
         }
+    } else if (nCache) {
+        // Barrier-aware path (or fallback using barrierMask Uint8Array)
+        const cellsArr = (!bMask && allCellsMap && typeof allCellsMap.getByCoords === 'function') ? allCellsMap.grid : null;
+        for (let q = qStart; q <= qEnd; q++) {
+            const rHexMin = Math.max(-R, -q - R);
+            const rHexMax = Math.min(R, -q + R);
+            const rLo = Math.max(rBoundMin, rHexMin);
+            const rHi = Math.min(rBoundMax, rHexMax);
+            if (rLo > rHi) continue;
+            const rowBase = (q + R) * w + R;
 
-        let newConcentration = C_key_old + netChangeForKey;
-        newConcentration *= (1 - degRate);
+            for (let r = rLo; r <= rHi; r++) {
+                const i = rowBase + r;
+                if (bMask ? bMask[i] !== 0 : (cellsArr && cellsArr[i] && cellsArr[i].type === 'barrier')) continue;
 
-        let finalConcentration = 0;
-        if (isToxin) {
-            if (newConcentration >= 0.01) {
-                finalConcentration = Math.round(newConcentration * 1e5) / 1e5;
+                const C_key_old = currArr[i];
+                const base = i * 6;
+
+                if (C_key_old === 0) {
+                    let anyNb = false;
+                    for (let dir = 0; dir < 6; dir++) {
+                        const nIndex = nCache[base + dir];
+                        if (nIndex !== -1 && currArr[nIndex] !== 0) {
+                            const isBar = bMask ? bMask[nIndex] !== 0 : (cellsArr && cellsArr[nIndex] && cellsArr[nIndex].type === 'barrier');
+                            if (!isBar) { anyNb = true; break; }
+                        }
+                    }
+                    if (!anyNb) continue;
+                }
+
+                let net = 0;
+                for (let dir = 0; dir < 6; dir++) {
+                    const nIndex = nCache[base + dir];
+                    if (nIndex !== -1) {
+                        const isBar = bMask ? bMask[nIndex] !== 0 : (cellsArr && cellsArr[nIndex] && cellsArr[nIndex].type === 'barrier');
+                        if (!isBar) net += diffRate * (currArr[nIndex] - C_key_old);
+                    }
+                }
+
+                const newC = (C_key_old + net) * oneMinusDeg;
+                if (newC >= minWrite) {
+                    const finalC = Math.round(newC * 1e5) / 1e5;
+                    if (finalC > 0) {
+                        nextArr[i] = finalC;
+                        anyWritten = true;
+                        if (q < newMinQ) newMinQ = q;
+                        if (q > newMaxQ) newMaxQ = q;
+                        if (r < newMinR) newMinR = r;
+                        if (r > newMaxR) newMaxR = r;
+                    }
+                }
             }
-        } else {
-            finalConcentration = Math.round(newConcentration * 1e5) / 1e5;
-        }
-
-        if (finalConcentration > 0) {
-            nextArr[i] = finalConcentration;
         }
     }
 
-    // --- DOUBLE BUFFERING ---
-    // Instead of creating a new FloatGrid, we just copy the values directly
-    // This allows us to avoid object creation while retaining exact reference behavior
-    currentAiGrid.grid.set(_sharedNextAiGrid.grid);
+    // Rotate dirty bounds, swap dedicated double buffers in O(1)
+    currentAiGrid.prevMinQ = currentAiGrid.minQ;
+    currentAiGrid.prevMaxQ = currentAiGrid.maxQ;
+    currentAiGrid.prevMinR = currentAiGrid.minR;
+    currentAiGrid.prevMaxR = currentAiGrid.maxR;
+
+    currentAiGrid.grid = nextArr;
+    currentAiGrid.nextGrid = currArr;
+    currentAiGrid.hasNonZero = anyWritten;
+
+    if (anyWritten) {
+        currentAiGrid.minQ = newMinQ;
+        currentAiGrid.maxQ = newMaxQ;
+        currentAiGrid.minR = newMinR;
+        currentAiGrid.maxR = newMaxR;
+    } else {
+        currentAiGrid.minQ = 1; currentAiGrid.maxQ = 0;
+        currentAiGrid.minR = 1; currentAiGrid.maxR = 0;
+    }
     return currentAiGrid;
 }
 
@@ -4725,30 +5313,881 @@ function rehydrateCells(plainCellMap) {
     return rehydratedMap;
 }
 	
-async function runSimulationStep() {
+// Reusable flat scratch buffers for zero-allocation phase execution
+const _candDirsScratch = new Int32Array(6);
+const _candIdxsScratch = new Int32Array(6);
+const _repEmptyDirsScratch = new Int32Array(6);
+const _moveEmptyDirsScratch = new Int32Array(6);
+const _moveEmptyIdxsScratch = new Int32Array(6);
+const _moveBestDirsScratch = new Int32Array(6);
+const _allNbCellsScratch = new Array(6);
+
+function stepCountActiveCellsIntoHistorical(cellsMap, currentGridRadius) {
+	let currentLiveAttackerCount = 0, currentLivePreyCount = 0, currentLiveDefenderCount = 0;
+	let currentDeadLysingAttackerCount = 0, currentDeadLysingPreyCount = 0, currentDeadLysingDefenderCount = 0;
+	const arr = cellsMap.insertionList;
+	const len = arr.length;
+	const allIn = cellsMap.allInBounds;
+	for (let i = 0; i < len; i++) {
+		const c = arr[i];
+		if (c === null || c.isEffectivelyGone) continue;
+		if (!allIn && !isWithinHexBounds(c.q, c.r, currentGridRadius)) continue;
+		const t = c.typeInt;
+		if (c.isDead || c.isLysing) {
+			if (t === 0) currentDeadLysingAttackerCount++;
+			else if (t === 1) currentDeadLysingPreyCount++;
+			else if (t === 2) currentDeadLysingDefenderCount++;
+		} else {
+			if (t === 0) currentLiveAttackerCount++;
+			else if (t === 1) currentLivePreyCount++;
+			else if (t === 2) currentLiveDefenderCount++;
+		}
+	}
+	simState.historicalData.push({
+		time: simState.simulationStepCount,
+		liveAttackers: currentLiveAttackerCount, livePrey: currentLivePreyCount, liveDefenders: currentLiveDefenderCount,
+		deadLysingAttackers: currentDeadLysingAttackerCount, deadLysingPrey: currentDeadLysingPreyCount, deadLysingDefenders: currentDeadLysingDefenderCount,
+		firings: simState.cumulativeFirings,
+		killedAttackers: simState.cumulativeKills.attacker, killedPrey: simState.cumulativeKills.prey, killedDefenders: simState.cumulativeKills.defender,
+		lysedAttackers: simState.cumulativeLyses.attacker, lysedPrey: simState.cumulativeLyses.prey, lysedDefenders: simState.cumulativeLyses.defender,
+		cprgConverted: simState.totalCPRGConverted
+	});
+}
+
+function stepCooldownsAndPreyToxin(newCellsWorkingCopy) {
+	const arr = newCellsWorkingCopy.insertionList;
+	const initLen = arr.length;
+	const preyToxinNLGrid = simState.preyToxinNLGrid;
+	const preyToxinLGrid = simState.preyToxinLGrid;
+	const hasAnyPreyToxinOnGrid = preyToxinNLGrid.hasNonZero || preyToxinLGrid.hasNonZero;
+	const hasNL = preyToxinNLGrid.hasNonZero;
+	const hasL = preyToxinLGrid.hasNonZero;
+	const attSens = simState.config.attacker.sensitivity;
+	const defSens = simState.config.defender.sensitivity;
+	const attNLRes = attSens.preyToxinNLResistanceChance || 0;
+	const attLRes = attSens.preyToxinLResistanceChance || 0;
+	const defNLRes = defSens.preyToxinNLResistanceChance || 0;
+	const defLRes = defSens.preyToxinLResistanceChance || 0;
+
+	let writeIdx = 0;
+	let anyPreyToxinProducer = false;
+
+	for (let i = 0; i < initLen; i++) {
+		const cell = arr[i];
+		if (cell === null) continue;
+		if (cell.isEffectivelyGone) {
+			newCellsWorkingCopy.deleteDeferredSort(cell.key, cell);
+			continue;
+		}
+		cell._insertIdx = writeIdx;
+		arr[writeIdx++] = cell;
+
+		cell.decrementCooldowns();
+		if (cell.isPreyToxinProducer) anyPreyToxinProducer = true;
+
+		if (hasAnyPreyToxinOnGrid && cell.typeInt !== 1 && cell.typeInt !== 3 && !cell.isLysing) {
+			const localPreyNL = hasNL ? (preyToxinNLGrid.getByCoords(cell.q, cell.r) || 0) : 0;
+			const localPreyL = hasL ? (preyToxinLGrid.getByCoords(cell.q, cell.r) || 0) : 0;
+			if (localPreyNL > 0 || localPreyL > 0) {
+				let nlResistance = 0, lResistance = 0, sensitivityConfig = null;
+				if (cell.typeInt === 0) {
+					nlResistance = attNLRes; lResistance = attLRes; sensitivityConfig = attSens;
+				} else if (cell.typeInt === 2) {
+					nlResistance = defNLRes; lResistance = defLRes; sensitivityConfig = defSens;
+				}
+				if (sensitivityConfig) {
+					if (localPreyNL > 0 && rng() >= nlResistance && !cell.isDead) {
+						const absorptionRate = sensitivityConfig.preyToxinNLAbsorptionRate !== undefined ? sensitivityConfig.preyToxinNLAbsorptionRate : 0.1;
+						const absorbedNL = Math.floor(localPreyNL * absorptionRate);
+						if (absorbedNL >= 1) {
+							cell.accumulatedPreyToxinNL += absorbedNL;
+							const newNLVal = localPreyNL - absorbedNL;
+							preyToxinNLGrid.setByCoords(cell.q, cell.r, newNLVal < 0.01 ? 0 : Math.round(newNLVal * 1e5) / 1e5);
+							if (cell.accumulatedPreyToxinNL >= (sensitivityConfig.preyToxinNLThreshold || 1)) {
+								if (!cell.isDead) {
+									cell.isDead = true;
+									simState.killedThisStep[cell.type]++;
+								}
+							}
+						}
+					}
+					if (localPreyL > 0 && rng() >= lResistance) {
+						if (!cell.isLysing && !cell.isEffectivelyGone) {
+							const absorptionRate = sensitivityConfig.preyToxinLAbsorptionRate !== undefined ? sensitivityConfig.preyToxinLAbsorptionRate : 0.1;
+							const absorbedL = Math.floor(localPreyL * absorptionRate);
+							if (absorbedL >= 1) {
+								cell.accumulatedPreyToxinL += absorbedL;
+								const newLVal = localPreyL - absorbedL;
+								preyToxinLGrid.setByCoords(cell.q, cell.r, newLVal < 0.01 ? 0 : Math.round(newLVal * 1e5) / 1e5);
+								if (cell.accumulatedPreyToxinL >= (sensitivityConfig.preyToxinLThreshold || 1)) {
+									const oldIsDead = cell.isDead;
+									cell.isDead = true;
+									if (!oldIsDead) {
+										simState.killedThisStep[cell.type]++;
+									}
+									cell.isLysing = true;
+									const effectiveL = Math.max(1, cell.accumulatedPreyToxinL);
+									cell.lysisTimer = Math.ceil(sensitivityConfig.baseLysisDelay / effectiveL);
+									if (cell.lysisTimer <= 0) {
+										cell.isEffectivelyGone = true;
+										simState.lysedThisStep[cell.type]++;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	arr.length = writeIdx;
+	return anyPreyToxinProducer;
+}
+
+function stepAttackerFiring(cellsToProcess, attStart, attEnd, newCellsWorkingCopy, currentGridRadius, needActiveFirings) {
+	const gridCells = newCellsWorkingCopy.grid;
+	const gridWidth = newCellsWorkingCopy.width;
+	const gridRad = newCellsWorkingCopy.radius;
+	const nCache = neighborCacheIdx;
+	const allIn = newCellsWorkingCopy.allInBounds;
+
+	const attQsConfig = simState.config.attacker.qs;
+	const attQsK = attQsConfig.midpoint;
+	const attQsN = attQsConfig.cooperativity;
+	const attQsKPowN = (attQsK > 0) ? Math.pow(attQsK, attQsN) : 0;
+	const attAiGrid = simState.attackerAiGrid;
+	const attAiHasNonZero = attAiGrid.hasNonZero;
+	const attT6ssConfig = simState.config.attacker.t6ss;
+	const kinExclusionProb = attT6ssConfig.kinExclusion;
+	const kinExclusionPenalty = attT6ssConfig.kinExclusionPenalty;
+	const contactSensingBias = attT6ssConfig.contactSensingBias;
+	const attPrecision = attT6ssConfig.precision;
+	const activeFirings = simState.activeFiringsThisStep;
+
+	let memoAi = -1;
+	let memoP = 0.0;
+
+	for (let ci = attStart; ci < attEnd; ci++) {
+		const attacker = cellsToProcess[ci];
+		if (attacker.isDead || attacker.isLysing || (!allIn && !isWithinHexBounds(attacker.q, attacker.r, currentGridRadius))) continue;
+
+		let p_active_calculated;
+		if (attQsK < 0) {
+			p_active_calculated = 1.0;
+		} else {
+			const aiConcentration = attAiHasNonZero ? (attAiGrid.getByCoords(attacker.q, attacker.r) || 0) : 0;
+			if (attQsK === 0) {
+				p_active_calculated = (aiConcentration > 0) ? 1.0 : 0.0;
+			} else if (aiConcentration === memoAi) {
+				p_active_calculated = memoP;
+			} else {
+				const AI_pow_n = (aiConcentration === 0 && attQsN > 0) ? 0 : Math.pow(aiConcentration, attQsN);
+				if ((attQsKPowN + AI_pow_n) === 0) {
+					p_active_calculated = 0.0;
+				} else {
+					p_active_calculated = AI_pow_n / (attQsKPowN + AI_pow_n);
+				}
+				if (Number.isNaN(p_active_calculated)) {
+					console.warn(`QS p_active became NaN. AI: ${aiConcentration}, K: ${attQsK}, n: ${attQsN}. Defaulting to 0 (inactive).`);
+					p_active_calculated = 0.0;
+				}
+				memoAi = aiConcentration;
+				memoP = p_active_calculated;
+			}
+		}
+
+		if (rng() < p_active_calculated) {
+			if (attacker.t6ssFireCooldownTimer === 0) {
+				let finalDirIndex = -1;
+				let finalTargetCell = null;
+				let hasFinalTarget = false;
+				let shotCancelledByPenalty = false;
+
+				const performKinExclusion = rng() < kinExclusionProb;
+				const useContactStrategy = rng() < contactSensingBias;
+				const filterSmartKin = performKinExclusion && (kinExclusionPenalty === -1);
+
+				if (nCache) {
+					const attIdx = (attacker.q + gridRad) * gridWidth + (attacker.r + gridRad);
+					const base = attIdx * 6;
+					if (!useContactStrategy && !filterSmartKin) {
+						finalDirIndex = Math.floor(rng() * 6);
+						const nIdx = nCache[base + finalDirIndex];
+						finalTargetCell = nIdx !== -1 ? gridCells[nIdx] : undefined;
+						hasFinalTarget = true;
+					} else if (useContactStrategy) {
+						let candCount = 0;
+						for (let d = 0; d < 6; d++) {
+							const nIdx = nCache[base + d];
+							if (nIdx !== -1) {
+								const nCell = gridCells[nIdx];
+								if (nCell && !nCell.isEffectivelyGone && (!filterSmartKin || nCell.typeInt !== 0)) {
+									_candDirsScratch[candCount] = d;
+									_candIdxsScratch[candCount] = nIdx;
+									candCount++;
+								}
+							}
+						}
+						if (candCount > 0) {
+							const pick = Math.floor(rng() * candCount);
+							finalDirIndex = _candDirsScratch[pick];
+							finalTargetCell = gridCells[_candIdxsScratch[pick]];
+							hasFinalTarget = true;
+						}
+					} else {
+						// !useContactStrategy && filterSmartKin
+						let candCount = 0;
+						for (let d = 0; d < 6; d++) {
+							const nIdx = nCache[base + d];
+							const nCell = nIdx !== -1 ? gridCells[nIdx] : undefined;
+							if (!nCell || nCell.typeInt !== 0) {
+								_candDirsScratch[candCount] = d;
+								_candIdxsScratch[candCount] = nIdx;
+								candCount++;
+							}
+						}
+						if (candCount > 0) {
+							const pick = Math.floor(rng() * candCount);
+							finalDirIndex = _candDirsScratch[pick];
+							const nIdx = _candIdxsScratch[pick];
+							finalTargetCell = nIdx !== -1 ? gridCells[nIdx] : undefined;
+							hasFinalTarget = true;
+						}
+					}
+				} else {
+					let candCount = 0;
+					for (let d = 0; d < 6; d++) {
+						const dir = AXIAL_DIRECTIONS[d];
+						const nCell = newCellsWorkingCopy.getByCoords(attacker.q + dir.q, attacker.r + dir.r);
+						if (useContactStrategy) {
+							if (nCell && !nCell.isEffectivelyGone && (!filterSmartKin || nCell.typeInt !== 0)) {
+								_candDirsScratch[candCount] = d;
+								_allNbCellsScratch[candCount] = nCell;
+								candCount++;
+							}
+						} else if (!filterSmartKin || !nCell || nCell.typeInt !== 0) {
+							_candDirsScratch[candCount] = d;
+							_allNbCellsScratch[candCount] = nCell;
+							candCount++;
+						}
+					}
+					if (candCount > 0) {
+						const pick = Math.floor(rng() * candCount);
+						finalDirIndex = _candDirsScratch[pick];
+						finalTargetCell = _allNbCellsScratch[pick];
+						hasFinalTarget = true;
+					}
+				}
+
+				if (hasFinalTarget && performKinExclusion && kinExclusionPenalty >= 0) {
+					if (finalTargetCell && finalTargetCell.typeInt === 0) {
+						shotCancelledByPenalty = true;
+						if (kinExclusionPenalty > 0) {
+							attacker.resetT6SSFireCooldown();
+							attacker.t6ssFireCooldownTimer += kinExclusionPenalty;
+						}
+					}
+				}
+
+				if (hasFinalTarget && !shotCancelledByPenalty) {
+					attacker.resetT6SSFireCooldown();
+					simState.firingsThisStep++;
+					const isPreciseHit = rng() < attPrecision;
+
+					if (needActiveFirings) {
+						activeFirings.set(attacker.id, {
+							directionIndex: finalDirIndex,
+							isPrecise: isPreciseHit
+						});
+					}
+
+					if (isPreciseHit && finalTargetCell && !finalTargetCell.isEffectivelyGone) {
+						const tTypeInt = finalTargetCell.typeInt;
+						if (tTypeInt === 1 || tTypeInt === 2 || tTypeInt === 3) {
+							finalTargetCell.receiveHit(attacker);
+						}
+					}
+				} else if (shotCancelledByPenalty) {
+					if (kinExclusionPenalty === 0) {
+						attacker.resetT6SSFireCooldown();
+					}
+				} else {
+					attacker.resetT6SSFireCooldown();
+				}
+			}
+		}
+	}
+}
+
+function stepDefenderPhase(cellsToProcess, defStart, defEnd, newCellsWorkingCopy, currentGridRadius, needActiveFirings) {
+	if (defStart >= defEnd) return;
+	const defSenseChance = simState.config.defender.retaliation.senseChance;
+	const defMaxRetaliations = simState.config.defender.retaliation.maxRetaliations;
+	const allIn = newCellsWorkingCopy.allInBounds;
+	const activeFirings = simState.activeFiringsThisStep;
+
+	// Defender Sensing & Retaliation Setup
+	for (let ci = defStart; ci < defEnd; ci++) {
+		const defender = cellsToProcess[ci];
+		if (defender.isDead || defender.isLysing) continue;
+		if (defender.sensedAttackFromKey && !defender.isRetaliating) {
+			if (rng() < defSenseChance) {
+				defender.isRetaliating = true; defender.retaliationTargetKey = defender.sensedAttackFromKey;
+				defender.currentMaxRetaliationsForBurst = getRandomIntInRange(1, defMaxRetaliations);
+				defender.retaliationsRemainingThisBurst = defender.currentMaxRetaliationsForBurst;
+			}
+			defender.sensedAttackFromKey = null;
+		}
+	}
+
+	// Defender Firing (Retaliation and Random)
+	for (let ci = defStart; ci < defEnd; ci++) {
+		const defender = cellsToProcess[ci];
+		if (defender.isDead || defender.isLysing || (!allIn && !isWithinHexBounds(defender.q, defender.r, currentGridRadius))) continue;
+		if (defender.isRetaliating && defender.retaliationsRemainingThisBurst > 0) {
+			const targetCoords = defender.attemptRetaliationFire();
+			if (targetCoords) {
+				simState.firingsThisStep++;
+				if (needActiveFirings) {
+					const deltaQ_retaliation = targetCoords.q - defender.q;
+					const deltaR_retaliation = targetCoords.r - defender.r;
+					const retaliationDirectionIndex = getDirectionIndex(deltaQ_retaliation, deltaR_retaliation);
+					if (retaliationDirectionIndex !== -1) {
+						activeFirings.set(defender.id, {
+							directionIndex: retaliationDirectionIndex,
+							isPrecise: true
+						});
+					}
+				}
+				if (isWithinHexBounds(targetCoords.q, targetCoords.r, currentGridRadius)) {
+					const targetCell = newCellsWorkingCopy.getByCoords(targetCoords.q, targetCoords.r);
+					if (targetCell && !targetCell.isEffectivelyGone) {
+						const tInt = targetCell.typeInt;
+						if (tInt === 0 || tInt === 1 || tInt === 3) {
+							targetCell.receiveHit(defender);
+						} else if (tInt === 2 && targetCell.id !== defender.id) {
+							targetCell.receiveHit(defender);
+						}
+					}
+				}
+			}
+		}
+		if (!defender.isRetaliating || defender.retaliationsRemainingThisBurst === 0) {
+			const randomFireTarget = defender.attemptDefenderRandomFire();
+			if (randomFireTarget) {
+				simState.firingsThisStep++;
+				if (needActiveFirings) {
+					activeFirings.set(defender.id, {
+						directionIndex: randomFireTarget.directionIndex,
+						isPrecise: true
+					});
+				}
+				if (isWithinHexBounds(randomFireTarget.q, randomFireTarget.r, currentGridRadius)) {
+					const targetCell = newCellsWorkingCopy.getByCoords(randomFireTarget.q, randomFireTarget.r);
+					if (targetCell && !targetCell.isEffectivelyGone) {
+						const tInt = targetCell.typeInt;
+						if (tInt === 1 || tInt === 0 || tInt === 3) {
+							targetCell.receiveHit(defender);
+						} else if (tInt === 2 && targetCell.id !== defender.id) {
+							targetCell.receiveHit(defender);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+function stepReplication(cellsToProcess, newCellsWorkingCopy, currentGridRadius) {
+	const numProcess = cellsToProcess.length;
+	const gridCells = newCellsWorkingCopy.grid;
+	const gridWidth = newCellsWorkingCopy.width;
+	const gridRad = newCellsWorkingCopy.radius;
+	const nCache = neighborCacheIdx;
+	const allIn = newCellsWorkingCopy.allInBounds;
+	const pendingReplications = [];
+
+	for (let ci = 0; ci < numProcess; ci++) {
+		const cell = cellsToProcess[ci];
+		if (cell.typeInt === 3 || cell.isEffectivelyGone || (!allIn && !isWithinHexBounds(cell.q, cell.r, currentGridRadius))) continue;
+
+		if (cell.canReplicate()) {
+			let emptyCount = 0;
+			if (nCache) {
+				const cellIdx = (cell.q + gridRad) * gridWidth + (cell.r + gridRad);
+				const base = cellIdx * 6;
+				for (let d = 0; d < 6; d++) {
+					const nIdx = nCache[base + d];
+					if (nIdx !== -1) {
+						const neighborCell = gridCells[nIdx];
+						if (!neighborCell || neighborCell.isEffectivelyGone) {
+							_repEmptyDirsScratch[emptyCount++] = d;
+						}
+					}
+				}
+			} else {
+				for (let d = 0; d < 6; d++) {
+					const dir = AXIAL_DIRECTIONS[d];
+					const nq = cell.q + dir.q;
+					const nr = cell.r + dir.r;
+					if (isWithinHexBounds(nq, nr, currentGridRadius)) {
+						const neighborCell = newCellsWorkingCopy.getByCoords(nq, nr);
+						if (!neighborCell || neighborCell.isEffectivelyGone) {
+							_repEmptyDirsScratch[emptyCount++] = d;
+						}
+					}
+				}
+			}
+
+			if (emptyCount > 0) {
+				const dir = AXIAL_DIRECTIONS[_repEmptyDirsScratch[Math.floor(rng() * emptyCount)]];
+				pendingReplications.push({
+					parentCell: cell,
+					parentType: cell.type,
+					spotQ: cell.q + dir.q,
+					spotR: cell.r + dir.r
+				});
+			} else {
+				cell.resetReplicationCooldown();
+			}
+		}
+	}
+
+	if (pendingReplications.length > 0) {
+		seededShuffle(pendingReplications, rng);
+
+		const isAttackerTriggeredToxin = simState.config.prey.toxinAttackerTriggered;
+		const isPreyReleaseOnLysis = simState.config.prey.releaseOnLysis;
+		const minPreyToxinThresh = simState.config.prey.lysisThresholdMin || 200;
+		const maxPreyToxinThresh = simState.config.prey.lysisThresholdMax || 1000;
+		const inheritPreyCapsule = simState.config.prey.capsule.isEnabled && simState.config.prey.capsule.inheritOnDivision;
+
+		for (let ri = 0; ri < pendingReplications.length; ri++) {
+			const rep = pendingReplications[ri];
+			const parentCell = rep.parentCell;
+			if (isWithinHexBounds(rep.spotQ, rep.spotR, currentGridRadius) && !newCellsWorkingCopy.getByCoords(rep.spotQ, rep.spotR)) {
+				const dIdNum = simState.nextCellId++;
+				const daughter = new Cell(rep.spotQ, rep.spotR, rep.parentType, `${rep.parentType}-${dIdNum}`, false, dIdNum);
+				if (parentCell) {
+					parentCell.resetReplicationCooldown();
+					if (parentCell.typeInt === 1) {
+						daughter.isPreyToxinProducer = isAttackerTriggeredToxin ? false : parentCell.isPreyToxinProducer;
+						if (daughter.isPreyToxinProducer && isPreyReleaseOnLysis && daughter.preyToxinLysisThreshold === null) {
+							daughter.preyToxinLysisThreshold = getRandomIntInRange(minPreyToxinThresh, maxPreyToxinThresh);
+						}
+						const halfNL = Math.floor((parentCell.internalPreyToxinNL || 0) / 2);
+						const halfL = Math.floor((parentCell.internalPreyToxinL || 0) / 2);
+						parentCell.internalPreyToxinNL = halfNL;
+						parentCell.internalPreyToxinL = halfL;
+						daughter.internalPreyToxinNL = halfNL;
+						daughter.internalPreyToxinL = halfL;
+						if (inheritPreyCapsule && parentCell.capsuleLayers > 0) {
+							const inheritedLayers = Math.floor(parentCell.capsuleLayers / 2);
+							daughter.capsuleLayers = inheritedLayers;
+							parentCell.capsuleLayers -= inheritedLayers;
+						}
+					}
+				}
+				newCellsWorkingCopy.set(daughter.key, daughter);
+			} else {
+				if (parentCell && parentCell.replicationCooldown === 0) parentCell.resetReplicationCooldown();
+			}
+		}
+	}
+}
+
+function stepMovement(cellsToProcess, newCellsWorkingCopy, currentGridRadius) {
+	const numProcess = cellsToProcess.length;
+	const gridCells = newCellsWorkingCopy.grid;
+	const gridWidth = newCellsWorkingCopy.width;
+	const gridRad = newCellsWorkingCopy.radius;
+	const nCache = neighborCacheIdx;
+	const kCache = coordKeyCache;
+	const allIn = newCellsWorkingCopy.allInBounds;
+	const preyAiGridRef = simState.preyAiGrid;
+	const preyAiArr = preyAiGridRef.grid;
+	const hasPreyAiNonZero = preyAiGridRef.hasNonZero;
+	const attMoveCfg = simState.config.attacker.movement;
+	const preyMoveCfg = simState.config.prey.movement;
+	const defMoveCfg = simState.config.defender.movement;
+	const pendingMovements = [];
+
+	for (let ci = 0; ci < numProcess; ci++) {
+		const cell = cellsToProcess[ci];
+		if (cell.typeInt === 3 || cell.isEffectivelyGone || (!allIn && !isWithinHexBounds(cell.q, cell.r, currentGridRadius))) continue;
+
+		if (cell.canMove()) {
+			const moveConfig = (cell.typeInt === 0) ? attMoveCfg : (cell.typeInt === 1) ? preyMoveCfg : defMoveCfg;
+
+			if (rng() < moveConfig.probability) {
+				let targetQ = 0, targetR = 0, hasTargetSpot = false;
+				const isDirectional = rng() < moveConfig.directionality;
+
+				if (isDirectional) {
+					let emptyCount = 0;
+					if (nCache) {
+						const cellIdx = (cell.q + gridRad) * gridWidth + (cell.r + gridRad);
+						const base = cellIdx * 6;
+						for (let d = 0; d < 6; d++) {
+							const nIdx = nCache[base + d];
+							if (nIdx !== -1) {
+								const nCell = gridCells[nIdx];
+								if (!nCell || nCell.isEffectivelyGone) {
+									_moveEmptyDirsScratch[emptyCount] = d;
+									_moveEmptyIdxsScratch[emptyCount] = nIdx;
+									emptyCount++;
+								}
+							}
+						}
+					} else {
+						for (let d = 0; d < 6; d++) {
+							const dir = AXIAL_DIRECTIONS[d];
+							const nq = cell.q + dir.q;
+							const nr = cell.r + dir.r;
+							if (isWithinHexBounds(nq, nr, currentGridRadius)) {
+								const nCell = newCellsWorkingCopy.getByCoords(nq, nr);
+								if (!nCell || nCell.isEffectivelyGone) {
+									_moveEmptyDirsScratch[emptyCount] = d;
+									_moveEmptyIdxsScratch[emptyCount] = (nq + gridRad) * gridWidth + (nr + gridRad);
+									emptyCount++;
+								}
+							}
+						}
+					}
+
+					if (emptyCount > 0) {
+						if (cell.typeInt === 0 && moveConfig.preyAiAttraction > 0 && rng() < moveConfig.preyAiAttraction) {
+							let bestCount = 0;
+							let maxPreyAIAboveThreshold = -1;
+							const attractionThreshold = moveConfig.preyAiAttractionThreshold;
+
+							if (hasPreyAiNonZero) {
+								for (let ei = 0; ei < emptyCount; ei++) {
+									const d = _moveEmptyDirsScratch[ei];
+									const preyAI = preyAiArr[_moveEmptyIdxsScratch[ei]] || 0;
+									if (preyAI >= attractionThreshold) {
+										if (preyAI > maxPreyAIAboveThreshold) {
+											maxPreyAIAboveThreshold = preyAI;
+											_moveBestDirsScratch[0] = d;
+											bestCount = 1;
+										} else if (preyAI === maxPreyAIAboveThreshold) {
+											_moveBestDirsScratch[bestCount++] = d;
+										}
+									}
+								}
+							} else if (0 >= attractionThreshold) {
+								for (let ei = 0; ei < emptyCount; ei++) {
+									const d = _moveEmptyDirsScratch[ei];
+									if (0 > maxPreyAIAboveThreshold) {
+										maxPreyAIAboveThreshold = 0;
+										_moveBestDirsScratch[0] = d;
+										bestCount = 1;
+									} else if (0 === maxPreyAIAboveThreshold) {
+										_moveBestDirsScratch[bestCount++] = d;
+									}
+								}
+							}
+
+							const chosenDir = bestCount > 0 ?
+								AXIAL_DIRECTIONS[_moveBestDirsScratch[Math.floor(rng() * bestCount)]] :
+								AXIAL_DIRECTIONS[_moveEmptyDirsScratch[Math.floor(rng() * emptyCount)]];
+							targetQ = cell.q + chosenDir.q;
+							targetR = cell.r + chosenDir.r;
+							hasTargetSpot = true;
+						} else {
+							const chosenDir = AXIAL_DIRECTIONS[_moveEmptyDirsScratch[Math.floor(rng() * emptyCount)]];
+							targetQ = cell.q + chosenDir.q;
+							targetR = cell.r + chosenDir.r;
+							hasTargetSpot = true;
+						}
+					}
+				} else {
+					// Non-directional move: pick 1 random direction directly
+					const randDirIdx = Math.floor(rng() * 6);
+					const chosenDir = AXIAL_DIRECTIONS[randDirIdx];
+					const nq = cell.q + chosenDir.q;
+					const nr = cell.r + chosenDir.r;
+					let randNbCell;
+					if (nCache) {
+						const nIdx = nCache[((cell.q + gridRad) * gridWidth + (cell.r + gridRad)) * 6 + randDirIdx];
+						randNbCell = nIdx !== -1 ? gridCells[nIdx] : undefined;
+					} else {
+						randNbCell = newCellsWorkingCopy.getByCoords(nq, nr);
+					}
+					if (!randNbCell || randNbCell.isEffectivelyGone) {
+						targetQ = nq;
+						targetR = nr;
+						hasTargetSpot = true;
+					}
+				}
+
+				if (hasTargetSpot && isWithinHexBounds(targetQ, targetR, currentGridRadius)) {
+					pendingMovements.push({
+						toQ: targetQ,
+						toR: targetR,
+						cell: cell
+					});
+				}
+				cell.resetMovementCooldown();
+			} else {
+				cell.resetMovementCooldown();
+			}
+		}
+	}
+
+	if (pendingMovements.length > 0) {
+		seededShuffle(pendingMovements, rng);
+		for (let mi = 0; mi < pendingMovements.length; mi++) {
+			const move = pendingMovements[mi];
+			const toIdx = newCellsWorkingCopy.getIndex(move.toQ, move.toR);
+			if (toIdx >= 0 && gridCells[toIdx] === undefined) {
+				const toKey = (kCache && toIdx < kCache.length && kCache[toIdx]) ? kCache[toIdx] : `${move.toQ},${move.toR}`;
+				newCellsWorkingCopy.move(null, move.toQ, move.toR, toKey, move.cell);
+			}
+		}
+	}
+}
+
+function stepCapsuleAndProduction(newCellsWorkingCopy, anyPreyToxinProducer) {
+	const arr = newCellsWorkingCopy.insertionList;
+	const arrLen = arr.length;
+
+	if (simState.config.prey.capsule.isEnabled) {
+		const capsuleConfig = simState.config.prey.capsule;
+		const capK = capsuleConfig.midpoint;
+		const capN = capsuleConfig.cooperativity;
+		const capKPowN = (capK > 0) ? Math.pow(capK, capN) : 0;
+		const capPreyAiGrid = simState.preyAiGrid;
+		const capPreyAiHasNonZero = capPreyAiGrid.hasNonZero;
+		const capMin = capsuleConfig.cooldownMin;
+		const capMax = capsuleConfig.cooldownMax;
+		let memoCapAi = -1, memoCapP = 0.0;
+
+		for (let i = 0; i < arrLen; i++) {
+			const cell = arr[i];
+			if (cell === null || cell.typeInt !== 1 || cell.isDead || cell.isLysing || cell.capsuleLayers >= 5 || cell.isFormingCapsule) continue;
+
+			let p_synthesis = 0.0;
+			if (capK < 0) {
+				p_synthesis = 1.0;
+			} else {
+				const preyAiConcentration = capPreyAiHasNonZero ? (capPreyAiGrid.getByCoords(cell.q, cell.r) || 0) : 0;
+				if (capK === 0) {
+					p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0;
+				} else if (preyAiConcentration === memoCapAi) {
+					p_synthesis = memoCapP;
+				} else {
+					const AI_pow_n = (preyAiConcentration === 0 && capN > 0) ? 0 : Math.pow(preyAiConcentration, capN);
+					if ((capKPowN + AI_pow_n) > 0) {
+						p_synthesis = AI_pow_n / (capKPowN + AI_pow_n);
+					}
+					if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
+					memoCapAi = preyAiConcentration;
+					memoCapP = p_synthesis;
+				}
+			}
+
+			if (rng() < p_synthesis) {
+				cell.isFormingCapsule = true;
+				cell.capsuleCooldown = getRandomIntInRange(capMin, capMax);
+			}
+		}
+	}
+
+	simState.cells = newCellsWorkingCopy;
+
+	// 1. AI & Toxin Production (for Attacker and Prey)
+	const prodAttRate = simState.config.attacker.qs.productionRate;
+	const prodPreyRate = simState.config.prey.qs.productionRate;
+	const preyStartProb = simState.config.prey.startProbability || 0.0;
+	const preyToxinNLProd = simState.config.prey.toxinNL.productionRate || 0;
+	const preyToxinLProd = simState.config.prey.toxinL.productionRate || 0;
+
+	if (prodAttRate > 0 || prodPreyRate > 0 || preyStartProb > 0 || anyPreyToxinProducer) {
+		const triggerMode = simState.config.prey.triggerMode;
+		const releaseOnLysis = simState.config.prey.releaseOnLysis;
+		const toxinQsConfig = simState.config.prey.toxinQS;
+		const toxK = toxinQsConfig.midpoint;
+		const toxN = toxinQsConfig.cooperativity;
+		const toxKPowN = (toxK > 0) ? Math.pow(toxK, toxN) : 0;
+		const toxPreyAiGrid = simState.preyAiGrid;
+		const toxPreyAiHasNonZero = toxPreyAiGrid.hasNonZero;
+		const attAiProdGrid = simState.attackerAiGrid;
+		const preyToxinNLGrid = simState.preyToxinNLGrid;
+		const preyToxinLGrid = simState.preyToxinLGrid;
+		const initThreshold = simState.config.prey.toxinInitiationThreshold !== undefined ? simState.config.prey.toxinInitiationThreshold : 2;
+		const minThresh = simState.config.prey.lysisThresholdMin || 200;
+		const maxThresh = simState.config.prey.lysisThresholdMax || 1000;
+		let memoToxAi = -1, memoToxP = 0.0;
+
+		for (let i = 0; i < arrLen; i++) {
+			const cell = arr[i];
+			if (cell === null || cell.isDead || cell.isLysing) continue;
+
+			// Attacker AI Production
+			if (cell.typeInt === 0) {
+				if (prodAttRate > 0) {
+					const idx = attAiProdGrid.getIndex(cell.q, cell.r);
+					if (idx >= 0) {
+						const nv = (attAiProdGrid.grid[idx] || 0) + prodAttRate;
+						attAiProdGrid.grid[idx] = nv;
+						if (nv > 0) attAiProdGrid._expandBounds(cell.q, cell.r);
+					}
+				}
+			} else if (cell.typeInt === 1) {
+				if (prodPreyRate > 0) {
+					const idx = toxPreyAiGrid.getIndex(cell.q, cell.r);
+					if (idx >= 0) {
+						const nv = (toxPreyAiGrid.grid[idx] || 0) + prodPreyRate;
+						toxPreyAiGrid.grid[idx] = nv;
+						if (nv > 0) toxPreyAiGrid._expandBounds(cell.q, cell.r);
+					}
+				}
+				if ((preyToxinNLProd > 0 || preyToxinLProd > 0) && (preyStartProb > 0 || cell.isPreyToxinProducer)) {
+					if (releaseOnLysis) {
+						if (!cell.isPreyToxinProducer) {
+							let startProduction = false;
+							if (triggerMode === 'qs') {
+								let p_synthesis = 0.0;
+								if (toxK < 0) {
+									p_synthesis = 1.0;
+								} else {
+									const preyAiConcentration = toxPreyAiHasNonZero ? (toxPreyAiGrid.getByCoords(cell.q, cell.r) || 0) : 0;
+									if (toxK === 0) {
+										p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0;
+									} else if (preyAiConcentration === memoToxAi) {
+										p_synthesis = memoToxP;
+									} else {
+										const AI_pow_n = (preyAiConcentration === 0 && toxN > 0) ? 0 : Math.pow(preyAiConcentration, toxN);
+										if ((toxKPowN + AI_pow_n) > 0) p_synthesis = AI_pow_n / (toxKPowN + AI_pow_n);
+										if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
+										memoToxAi = preyAiConcentration;
+										memoToxP = p_synthesis;
+									}
+								}
+								const probability = p_synthesis * preyStartProb;
+								if (probability > 0 && rng() < probability) startProduction = true;
+							} else if (triggerMode === 'attacker') {
+								if ((cell.accumulatedNonLyticToxins || 0) >= initThreshold && preyStartProb > 0 && rng() < preyStartProb) {
+									startProduction = true;
+								}
+							} else if (preyStartProb > 0 && rng() < preyStartProb) {
+								startProduction = true;
+							}
+
+							if (startProduction) {
+								cell.isPreyToxinProducer = true;
+								if (cell.preyToxinLysisThreshold === null) {
+									cell.preyToxinLysisThreshold = getRandomIntInRange(minThresh, maxThresh);
+								}
+							}
+						}
+
+						if (cell.isPreyToxinProducer) {
+							cell.internalPreyToxinNL += preyToxinNLProd;
+							cell.internalPreyToxinL += preyToxinLProd;
+							const totalInternal = cell.internalPreyToxinNL + cell.internalPreyToxinL;
+							const thresh = cell.preyToxinLysisThreshold || 1000;
+							if (totalInternal >= thresh) {
+								cell.isDead = true;
+								cell.isLysing = true;
+								cell.lysisTimer = 10;
+								simState.killedThisStep.prey++;
+							}
+						}
+					} else {
+						if (!cell.isPreyToxinProducer) {
+							let startProduction = false;
+							if (triggerMode === 'qs') {
+								let p_synthesis = 0.0;
+								if (toxK < 0) {
+									p_synthesis = 1.0;
+								} else {
+									const preyAiConcentration = toxPreyAiHasNonZero ? (toxPreyAiGrid.getByCoords(cell.q, cell.r) || 0) : 0;
+									if (toxK === 0) {
+										p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0;
+									} else if (preyAiConcentration === memoToxAi) {
+										p_synthesis = memoToxP;
+									} else {
+										const AI_pow_n = (preyAiConcentration === 0 && toxN > 0) ? 0 : Math.pow(preyAiConcentration, toxN);
+										if ((toxKPowN + AI_pow_n) > 0) p_synthesis = AI_pow_n / (toxKPowN + AI_pow_n);
+										if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
+										memoToxAi = preyAiConcentration;
+										memoToxP = p_synthesis;
+									}
+								}
+								const probability = p_synthesis * preyStartProb;
+								if (probability > 0 && rng() < probability) startProduction = true;
+							} else if (triggerMode === 'attacker') {
+								if ((cell.accumulatedNonLyticToxins || 0) >= initThreshold && preyStartProb > 0 && rng() < preyStartProb) {
+									startProduction = true;
+								}
+							} else if (preyStartProb > 0 && rng() < preyStartProb) {
+								startProduction = true;
+							}
+
+							if (startProduction) {
+								cell.isPreyToxinProducer = true;
+								cell.continuousToxinProduced = 0;
+								cell.preyToxinLysisThreshold = getRandomIntInRange(minThresh, maxThresh);
+							}
+						}
+
+						if (cell.isPreyToxinProducer) {
+							if (preyToxinNLProd !== 0) {
+								const idxNL = preyToxinNLGrid.getIndex(cell.q, cell.r);
+								if (idxNL >= 0) {
+									const nv = (preyToxinNLGrid.grid[idxNL] || 0) + preyToxinNLProd;
+									preyToxinNLGrid.grid[idxNL] = nv;
+									if (nv > 0) preyToxinNLGrid._expandBounds(cell.q, cell.r);
+								}
+							}
+							if (preyToxinLProd !== 0) {
+								const idxL = preyToxinLGrid.getIndex(cell.q, cell.r);
+								if (idxL >= 0) {
+									const nv = (preyToxinLGrid.grid[idxL] || 0) + preyToxinLProd;
+									preyToxinLGrid.grid[idxL] = nv;
+									if (nv > 0) preyToxinLGrid._expandBounds(cell.q, cell.r);
+								}
+							}
+
+							cell.continuousToxinProduced = (cell.continuousToxinProduced || 0) + (preyToxinNLProd + preyToxinLProd);
+							const thresh = cell.preyToxinLysisThreshold || 1000;
+							if (cell.continuousToxinProduced >= thresh) {
+								cell.isPreyToxinProducer = false;
+								cell.preyToxinLysisThreshold = null;
+								cell.continuousToxinProduced = 0;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+function runSimulationStepCore() {
 	try {
-        const now = performance.now();
-        const shouldUpdateUI = (!simState.lastUiUpdateTime || now - simState.lastUiUpdateTime >= 100);
+		const isHeadlessCli = (typeof globalThis !== 'undefined' && globalThis.__HEADLESS_CLI__ === true);
+		const now = isHeadlessCli ? 1 : performance.now();
+		const shouldUpdateUI = !isHeadlessCli && (!simState.lastUiUpdateTime || now - simState.lastUiUpdateTime >= 100);
 
-        // Run the spike detection logic first, using the state from the end of the last step.
-        checkForRngSpike();
-        // Now, update the tracker for the next iteration.
-        simState.lastRngCounts.push(simState.rngDrawCount);
-        if (simState.lastRngCounts.length > 2) {
-            simState.lastRngCounts.shift(); // Keep only the last two counts
-        }
+		if (!isHeadlessCli) {
+			checkForRngSpike();
+		}
+		simState.lastRngCounts.push(simState.rngDrawCount);
+		if (simState.lastRngCounts.length > 2) {
+			simState.lastRngCounts.shift();
+		}
 
-        if (simState.saveArenaStatesEnabled && simState.config.history.interval > 0 && 
+		if (simState.saveArenaStatesEnabled && simState.config.history.interval > 0 &&
 			(simState.simulationStepCount % simState.config.history.interval === 0 || simState.simulationStepCount === simState.config.duration)) {
-			// This will likely need to be async or push to a queue to avoid blocking
 			recordArenaStateForExport();
 		}
 
-		// Compact the CellMap queue to prevent iteration slowdown from tombstones
 		if (simState.cells.compact) {
 			simState.cells.compact();
 		}
-
 
 		const isRecordStep = (simState.simulationStepCount % (simState.config.historyRecordRate || 1) === 0);
 		const stepAlreadyRecorded = simState.historicalData.length > 0 &&
@@ -4758,111 +6197,54 @@ async function runSimulationStep() {
 			if (!stepAlreadyRecorded && isRecordStep) {
 				captureFullState();
 			}
-            if (shouldUpdateUI) {
-			    updateTimeTravelSlider();
-            }
+			if (shouldUpdateUI) {
+				updateTimeTravelSlider();
+			}
 		}
 		if (!simState.isInitialized || (!simState.isRunning && !simState.isStepping)) {
-			if(simState.isStepping) { simState.isStepping = false; updateButtonStatesAndUI(); }
-			return;
+			if (simState.isStepping) { simState.isStepping = false; updateButtonStatesAndUI(); }
+			return 0;
 		}
 
-		// --- Check Stop Condition ---
-		// simState.simulationStepCount is the current time point (e.g., 0 for initial, 1 after 1st minute, etc.)
 		if (simState.config.simulationControl.totalSimulationMinutes > 0 &&
 			simState.simulationStepCount >= simState.config.simulationControl.totalSimulationMinutes) {
 			simState.isRunning = false;
 			simState.isStepping = false;
 			clearTimeout(simState.timeoutId);
-			// Note: The state in simState.cells is the state AT totalSimulationMinutes.
-			// This state hasn't been recorded by the loop yet if we stop here.
-			// So, we will record it once more if it's the *exact* end time.
-			if (!simState.finalStateRecorded) { // Add a flag to record only once
+			if (!simState.finalStateRecorded) {
 				if (simState.config.historyEnabled) {
 					captureFullState();
 					updateTimeTravelSlider();
 				}
-				// Record final state
-				let currentLiveAttackerCount = 0, currentLivePreyCount = 0, currentLiveDefenderCount = 0;
-				let currentDeadLysingAttackerCount = 0, currentDeadLysingPreyCount = 0, currentDeadLysingDefenderCount = 0;
-				const currentGridRadiusFinal = simState.config.hexGridActualRadius;
-				// Barriers are not included in these counts for the report
-				simState.cells.forEach(c => {
-					if (!isWithinHexBounds(c.q, c.r, currentGridRadiusFinal) || c.isEffectivelyGone) return;
-					if (c.isDead || c.isLysing) {
-						if (c.type === 'attacker') currentDeadLysingAttackerCount++;
-						else if (c.type === 'prey') currentDeadLysingPreyCount++;
-						else if (c.type === 'defender') currentDeadLysingDefenderCount++;
-					} else {
-						if (c.type === 'attacker') currentLiveAttackerCount++;
-						else if (c.type === 'prey') currentLivePreyCount++;
-						else if (c.type === 'defender') currentLiveDefenderCount++;
-					}
-				});
-				simState.historicalData.push({
-					time: simState.simulationStepCount, // This is totalSimulationMinutes
-					liveAttackers: currentLiveAttackerCount, livePrey: currentLivePreyCount, liveDefenders: currentLiveDefenderCount,
-					deadLysingAttackers: currentDeadLysingAttackerCount, deadLysingPrey: currentDeadLysingPreyCount, deadLysingDefenders: currentDeadLysingDefenderCount,
-					firings: simState.cumulativeFirings,
-					killedAttackers: simState.cumulativeKills.attacker, killedPrey: simState.cumulativeKills.prey, killedDefenders: simState.cumulativeKills.defender,
-					lysedAttackers: simState.cumulativeLyses.attacker, lysedPrey: simState.cumulativeLyses.prey, lysedDefenders: simState.cumulativeLyses.defender,
-					cprgConverted: simState.totalCPRGConverted
-				});
+				stepCountActiveCellsIntoHistorical(simState.cells, simState.config.hexGridActualRadius);
 				if (simState.saveImagesEnabled) { captureArenaImage(); }
 				if (simState.saveArenaStatesEnabled) {
 					const tsvString = captureCurrentArenaStateTSV(simState.cells);
 					simState.capturedArenaStatesTSV.push({ step: simState.simulationStepCount, tsvData: tsvString, isOffloaded: false });
-				    simState.capturedArenaStatesTSVTotalSize += tsvString.length;
+					simState.capturedArenaStatesTSVTotalSize += tsvString.length;
 				}
-
-				drawGrid(); // Draw this final recorded state
-				updateStats(); // Update stats for this final recorded state
-				
-				
+				if (!isHeadlessCli) {
+					drawGrid();
+					updateStats();
+				}
 				simState.finalStateRecorded = true;
 			}
-			showEndOfSimulationReport("Time Limit Reached");
-			updateButtonStatesAndUI();
-			return;
+			if (!isHeadlessCli) {
+				showEndOfSimulationReport("Time Limit Reached");
+				updateButtonStatesAndUI();
+			}
+			return 0;
 		}
-		// Reset flag if simulation is still running before time limit
 		if (simState.simulationStepCount < simState.config.simulationControl.totalSimulationMinutes) {
 			simState.finalStateRecorded = false;
 		}
 
-		const currentGridRadius = simState.config.hexGridActualRadius; // Use current config for bounds checking
+		const currentGridRadius = simState.config.hexGridActualRadius;
 
-		// --- Record and Visualize Current State (for current simState.simulationStepCount) ---
 		if (!stepAlreadyRecorded && isRecordStep) {
-			let currentLiveAttackerCount = 0, currentLivePreyCount = 0, currentLiveDefenderCount = 0;
-			let currentDeadLysingAttackerCount = 0, currentDeadLysingPreyCount = 0, currentDeadLysingDefenderCount = 0;
-			// Barriers are not included in historical data counts
-			simState.cells.forEach(c => {
-				if (!isWithinHexBounds(c.q, c.r, currentGridRadius) || c.isEffectivelyGone) return;
-				if (c.isDead || c.isLysing) {
-					if (c.type === 'attacker') currentDeadLysingAttackerCount++;
-					else if (c.type === 'prey') currentDeadLysingPreyCount++;
-					else if (c.type === 'defender') currentDeadLysingDefenderCount++;
-				} else {
-					if (c.type === 'attacker') currentLiveAttackerCount++;
-					else if (c.type === 'prey') currentLivePreyCount++;
-					else if (c.type === 'defender') currentLiveDefenderCount++;
-				}
-			});
-
-			// For time 0, cumulative stats are already 0. For subsequent steps, they reflect previous step's actions.
-			simState.historicalData.push({
-				time: simState.simulationStepCount,
-				liveAttackers: currentLiveAttackerCount, livePrey: currentLivePreyCount, liveDefenders: currentLiveDefenderCount,
-				deadLysingAttackers: currentDeadLysingAttackerCount, deadLysingPrey: currentDeadLysingPreyCount, deadLysingDefenders: currentDeadLysingDefenderCount,
-				firings: simState.cumulativeFirings, // Cumulative up to *before* this step's calculations
-				killedAttackers: simState.cumulativeKills.attacker, killedPrey: simState.cumulativeKills.prey, killedDefenders: simState.cumulativeKills.defender,
-				lysedAttackers: simState.cumulativeLyses.attacker, lysedPrey: simState.cumulativeLyses.prey, lysedDefenders: simState.cumulativeLyses.defender,
-				cprgConverted: simState.totalCPRGConverted // CPRG state *before* this step's lysis
-			});
-
+			stepCountActiveCellsIntoHistorical(simState.cells, currentGridRadius);
 			if (simState.saveImagesEnabled) {
-				captureArenaImage(); // Uses current simState.simulationStepCount for naming
+				captureArenaImage();
 			}
 			if (simState.saveArenaStatesEnabled) {
 				const tsvString = captureCurrentArenaStateTSV(simState.cells);
@@ -4871,737 +6253,96 @@ async function runSimulationStep() {
 			}
 		}
 
-        const renderRate = simState.config.simulationControl.renderRate;
-        const isThisFrameRendered = (simState.simulationStepCount % renderRate === 0);
+		const renderRate = simState.config.simulationControl.renderRate;
+		const isThisFrameRendered = !isHeadlessCli && (simState.simulationStepCount % renderRate === 0);
 
-        if (isThisFrameRendered) {
-            drawGrid(); // Only draw if it's a render step
-        }
+		if (isThisFrameRendered) {
+			drawGrid();
+		}
 
-        if (shouldUpdateUI || isThisFrameRendered) {
-		    updateStats(); // Displays stats for the current simState.simulationStepCount
-            
-            if (shouldUpdateUI) {
-                simState.lastUiUpdateTime = now;
-            }
+		if (shouldUpdateUI || isThisFrameRendered) {
+			updateStats();
+			if (shouldUpdateUI) {
+				simState.lastUiUpdateTime = now;
+			}
+			if (simState.lastHoveredHexKey) {
+				try {
+					const [q_str, r_str] = simState.lastHoveredHexKey.split(',');
+					const q = parseInt(q_str, 10);
+					const r = parseInt(r_str, 10);
+					updateHoverInfoPanel(q, r, simState);
+				} catch (e) {
+					console.error("Error auto-updating hover panel:", e);
+					simState.lastHoveredHexKey = null;
+				}
+			}
+		}
 
-		    // Update inspector panel if mouse is hovering over a hex
-		    if (simState.lastHoveredHexKey) {
-			    try {
-				    const [q_str, r_str] = simState.lastHoveredHexKey.split(',');
-				    const q = parseInt(q_str, 10);
-				    const r = parseInt(r_str, 10);
-				    // The inspector needs the raw data source for the step that was JUST processed
-				    const stateSource = simState.optimizedHistoryFrames.get(simState.simulationStepCount - 1) || simState;
-				    updateHoverInfoPanel(q, r, stateSource);
-			    } catch (e) {
-				    console.error("Error auto-updating hover panel:", e);
-				    simState.lastHoveredHexKey = null; // Reset on error
-			    }
-		    }
-        }
-		
-		// --- Clear Per-Step Trackers (before calculations for the current step) ---
+		// --- Clear Per-Step Trackers ---
 		simState.activeFiringsThisStep.clear();
 		simState.firingsThisStep = 0;
 		simState.killedThisStep = { attacker: 0, prey: 0, defender: 0 };
 		simState.lysedThisStep = { attacker: 0, prey: 0, defender: 0 };
 
+		const nextStep = simState.simulationStepCount + 1;
+		const totalMins = simState.config.simulationControl.totalSimulationMinutes;
+		const isNextFinal = (totalMins > 0 && nextStep >= totalMins);
+		const isNextRecorded = (nextStep % (simState.config.historyRecordRate || 1) === 0);
+		const isNextRendered = !isHeadlessCli && (nextStep % (renderRate || 1) === 0);
+		const needActiveFirings = simState.isStepping || isNextRendered ||
+			(isNextFinal && (simState.config.historyEnabled || simState.saveImagesEnabled || !isHeadlessCli)) ||
+			(isNextRecorded && (simState.config.historyEnabled || simState.saveImagesEnabled));
 
-		// --- Perform Calculations for State Transition (from current simState.simulationStepCount to next) ---
-		let newCellsWorkingCopy = simState.cells;
-		// Remove effectively gone cells and decrement cooldowns on the remaining ones (Lysis can happen here, lacZ released)
-		for (const [key, cell] of newCellsWorkingCopy) {
-			if (cell.isEffectivelyGone) {
-				newCellsWorkingCopy.delete(key);
-			} else {
-				cell.decrementCooldowns();
-				
-				// Prey Toxin Damage accumulation
-				if (cell.type !== 'prey' && cell.type !== 'barrier' && !cell.isLysing) {
-					const localPreyNL = simState.preyToxinNLGrid.getByCoords(cell.q, cell.r) || 0;
-					const localPreyL = simState.preyToxinLGrid.getByCoords(cell.q, cell.r) || 0;
-					if (localPreyNL > 0 || localPreyL > 0) {
-						let nlResistance = 0;
-						let lResistance = 0;
-						let sensitivityConfig = null;
-						if (cell.type === 'attacker') {
-							nlResistance = simState.config.attacker.sensitivity.preyToxinNLResistanceChance || 0;
-							lResistance = simState.config.attacker.sensitivity.preyToxinLResistanceChance || 0;
-							sensitivityConfig = simState.config.attacker.sensitivity;
-						} else if (cell.type === 'defender') {
-							nlResistance = simState.config.defender.sensitivity.preyToxinNLResistanceChance || 0;
-							lResistance = simState.config.defender.sensitivity.preyToxinLResistanceChance || 0;
-							sensitivityConfig = simState.config.defender.sensitivity;
-						}
-						
-						if (sensitivityConfig) {
-							if (localPreyNL > 0 && rng() >= nlResistance && !cell.isDead) {
-								const absorptionRate = sensitivityConfig.preyToxinNLAbsorptionRate !== undefined ? sensitivityConfig.preyToxinNLAbsorptionRate : 0.1;
-								const absorbedNL = Math.floor(localPreyNL * absorptionRate);
-								if (absorbedNL >= 1) {
-									cell.accumulatedPreyToxinNL += absorbedNL;
-									const newNLVal = localPreyNL - absorbedNL;
-									simState.preyToxinNLGrid.setByCoords(cell.q, cell.r, newNLVal < 0.01 ? 0 : Math.round(newNLVal * 1e5) / 1e5);
-									if (cell.accumulatedPreyToxinNL >= (sensitivityConfig.preyToxinNLThreshold || 1)) {
-										if (!cell.isDead) {
-											cell.isDead = true;
-											simState.killedThisStep[cell.type]++;
-										}
-									}
-								}
-							}
-							if (localPreyL > 0 && rng() >= lResistance) {
-								if (!cell.isLysing && !cell.isEffectivelyGone) {
-									const absorptionRate = sensitivityConfig.preyToxinLAbsorptionRate !== undefined ? sensitivityConfig.preyToxinLAbsorptionRate : 0.1;
-									const absorbedL = Math.floor(localPreyL * absorptionRate);
-									if (absorbedL >= 1) {
-										cell.accumulatedPreyToxinL += absorbedL;
-										const newLVal = localPreyL - absorbedL;
-										simState.preyToxinLGrid.setByCoords(cell.q, cell.r, newLVal < 0.01 ? 0 : Math.round(newLVal * 1e5) / 1e5);
-										if (cell.accumulatedPreyToxinL >= (sensitivityConfig.preyToxinLThreshold || 1)) {
-											const oldIsDead = cell.isDead;
-											cell.isDead = true;
-											if (!oldIsDead) {
-												simState.killedThisStep[cell.type]++;
-											}
-											cell.isLysing = true;
-											const effectiveL = Math.max(1, cell.accumulatedPreyToxinL);
-											cell.lysisTimer = Math.ceil(sensitivityConfig.baseLysisDelay / effectiveL);
-											if (cell.lysisTimer <= 0) {
-												cell.isEffectivelyGone = true;
-												simState.lysedThisStep[cell.type]++;
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
+		const newCellsWorkingCopy = simState.cells;
+		const anyPreyToxinProducer = stepCooldownsAndPreyToxin(newCellsWorkingCopy);
 
+		// Flush pending sorted inserts/removals cleanly & partition active cells by type ('attacker' < 'barrier' < 'defender' < 'prey')
+		const sortedCells = newCellsWorkingCopy.flushSortedActiveCells();
+		const sLen = sortedCells.length;
 		const cellsToProcess = [];
-		for (let i = 0; i < newCellsWorkingCopy.sortedActiveCells.length; i++) {
-			if (!newCellsWorkingCopy.sortedActiveCells[i].isEffectivelyGone) {
-				cellsToProcess.push(newCellsWorkingCopy.sortedActiveCells[i]);
-			}
-		}
+		let attStart = 0, attEnd = 0;
+		let defStart = 0, defEnd = 0;
+		let inAtt = false, seenAttEnd = false;
+		let inDef = false, seenDefEnd = false;
 
-		// Snapshot for actions, using the working copy that has had cooldowns decremented and gone cells removed
-		const currentCellsSnapshotForActions = new Map(newCellsWorkingCopy);
-
-		// Attacker Firing Logic
-		for (const attacker of cellsToProcess) {
-			// ... (existing attacker firing logic, ensure it uses newCellsWorkingCopy for target lookups if needed, or currentCellsSnapshotForActions)
-			// ... (it correctly uses currentCellsSnapshotForActions for target cell lookup, and newCellsWorkingCopy for direct modification if any. Barriers are not modified by receiveHit)
-
-			if (attacker.type !== 'attacker' || attacker.isDead || attacker.isLysing || !isWithinHexBounds(attacker.q, attacker.r, currentGridRadius)) continue;
-
-			// --- MODIFIED QUORUM SENSING CHECK ---
-			const attackerKey = attacker.key;
-			const qsConfig = simState.config.attacker.qs;
-			const aiConcentration = simState.attackerAiGrid.get(attackerKey) || 0;
-
-			let p_active_calculated; // Use a different variable name
-
-			const K = qsConfig.midpoint;
-			const n = qsConfig.cooperativity;
-
-			if (K < 0) { // Special condition: K < 0 means always active
-				p_active_calculated = 1.0;
-			} else if (K === 0) {
-				// If K is 0, active if any AI is present, otherwise inactive (avoids 0/0 NaN)
-				p_active_calculated = (aiConcentration > 0) ? 1.0 : 0.0;
+		for (let i = 0; i < sLen; i++) {
+			const c = sortedCells[i];
+			if (c.isEffectivelyGone) continue;
+			const outIdx = cellsToProcess.length;
+			cellsToProcess.push(c);
+			const tInt = c.typeInt;
+			if (tInt === 0) {
+				if (!inAtt) { inAtt = true; attStart = outIdx; }
+				attEnd = outIdx + 1;
 			} else {
-				// Standard Hill function for K > 0
-				const K_pow_n = Math.pow(K, n);
-				const AI_pow_n = Math.pow(aiConcentration, n);
-				if ((K_pow_n + AI_pow_n) === 0) { // Should only happen if K=0, AI=0, but K=0 is handled above. Safety.
-					p_active_calculated = 0.0; 
-				} else {
-					p_active_calculated = AI_pow_n / (K_pow_n + AI_pow_n);
-				}
-			}
-
-			// General safety check for NaN, though specific cases should be handled above.
-			if (Number.isNaN(p_active_calculated)) {
-				console.warn(`QS p_active became NaN. AI: ${aiConcentration}, K: ${K}, n: ${n}. Defaulting to 0 (inactive).`);
-				p_active_calculated = 0.0;
-			}
-
-			// Check for QS activation and then for T6SS cooldown
-			if (rng() < p_active_calculated) {
-				// --- EXISTING FIRING LOGIC (now nested inside QS check) ---
-				// Check if the individual T6SS is off cooldown
-				
-				if (attacker.t6ssFireCooldownTimer === 0) {
-					// This new block uses a single, unified decision tree for all firing logic.
-
-					let finalTarget = null;
-					let shotCancelledByPenalty = false;
-					
-					// --- Step 1: Get all neighbors ---
-					const neighborInfos = getNeighborInfos(attacker.q, attacker.r, currentCellsSnapshotForActions);
-
-					// --- Step 2: Create an initial pool of potential targets by applying kin exclusion ---
-					let potentialTargets = neighborInfos;
-					const kinExclusionPenalty = simState.config.attacker.t6ss.kinExclusionPenalty;
-					const performKinExclusion = rng() < simState.config.attacker.t6ss.kinExclusion;
-
-					if (performKinExclusion) {
-						if (kinExclusionPenalty === -1) {
-							// "Smart Targeting": The pool of potential targets is pre-filtered to exclude kin.
-							potentialTargets = neighborInfos.filter(n => !n.cell || n.cell.type !== 'attacker');
-						}
-						// If penalty is >= 0, we don't pre-filter. We check for kin after selecting a target.
-					}
-
-					// --- Step 3: From the potential pool, choose a target based on Contact Sensing Bias ---
-					const useContactStrategy = rng() < simState.config.attacker.t6ss.contactSensingBias;
-					
-					if (useContactStrategy) {
-						// Strategy is to target a contact. Filter the current pool for contacts.
-						const contactableTargets = potentialTargets.filter(n => n.cell && !n.cell.isEffectivelyGone);
-						if (contactableTargets.length > 0) {
-							finalTarget = contactableTargets[Math.floor(rng() * contactableTargets.length)];
-						}
-						// If no contacts are in the pool, finalTarget remains null and the shot is aborted.
-					} else {
-						// Strategy is to fire randomly from the pool of potential targets.
-						if (potentialTargets.length > 0) {
-							finalTarget = potentialTargets[Math.floor(rng() * potentialTargets.length)];
-						}
-					}
-
-					// --- Step 4: Apply post-selection kin exclusion for the "Cancel & Penalize" mode ---
-					if (finalTarget && performKinExclusion && kinExclusionPenalty >= 0) {
-						if (finalTarget.cell && finalTarget.cell.type === 'attacker') {
-							shotCancelledByPenalty = true;
-							if (kinExclusionPenalty > 0) {
-								attacker.t6ssFireCooldownTimer = kinExclusionPenalty;
-							}
-						}
-					}
-
-					// --- Step 5: Execute the final firing action ---
-					if (finalTarget && !shotCancelledByPenalty) {
-						attacker.resetT6SSFireCooldown();
-						simState.firingsThisStep++;
-						const isPreciseHit = rng() < simState.config.attacker.t6ss.precision;
-						
-						simState.activeFiringsThisStep.set(attacker.id, {
-							directionIndex: finalTarget.directionIndex,
-							isPrecise: isPreciseHit
-						});
-
-						if (isPreciseHit) {
-							const targetCell = finalTarget.cell;
-							if (targetCell && !targetCell.isEffectivelyGone) {
-								const targetCellInWorkingCopy = newCellsWorkingCopy.get(targetCell.key);
-								if (targetCellInWorkingCopy && (targetCellInWorkingCopy.type === 'prey' || targetCellInWorkingCopy.type === 'defender' || targetCellInWorkingCopy.type === 'barrier')) {
-									targetCellInWorkingCopy.receiveHit(attacker);
-								}
-							}
-						}
-					} else if (shotCancelledByPenalty) {
-						// If cancelled by penalty, reset standard cooldown only if penalty is 0.
-						if (kinExclusionPenalty === 0) {
-							attacker.resetT6SSFireCooldown();
-						}
-					} else {
-						// If no target was ever selected (e.g., 100% bias with no contacts), reset cooldown to allow another try.
-						attacker.resetT6SSFireCooldown();
-					}
-				}				// If chosenDirectionInfo is null (e.g. smart targeting surrounded by kin), do nothing. The cell keeps its 0 cooldown and can try again next step.
-			} // End of QS check
-		};
-
-		// Defender Sensing & Retaliation Setup (same as before, operates on newCellsWorkingCopy)
-		for (const defender of cellsToProcess) {
-			// ... (existing defender sensing logic) ...
-			if (defender.type !== 'defender' || defender.isDead || defender.isLysing) continue;
-			if (defender.sensedAttackFromKey && !defender.isRetaliating) {
-				if (rng() < simState.config.defender.retaliation.senseChance) {
-					defender.isRetaliating = true; defender.retaliationTargetKey = defender.sensedAttackFromKey;
-					defender.currentMaxRetaliationsForBurst = getRandomIntInRange(1, simState.config.defender.retaliation.maxRetaliations);
-					defender.retaliationsRemainingThisBurst = defender.currentMaxRetaliationsForBurst;
-				}
-				defender.sensedAttackFromKey = null;
-			}
-		};
-
-		// Defender Firing (Retaliation and Random) (same as before, uses currentCellsSnapshotForActions for target lookup, newCellsWorkingCopy for modification)
-		for (const defender of cellsToProcess) {
-			// ... (existing defender firing logic) ...
-			if (defender.type !== 'defender' || defender.isDead || defender.isLysing || !isWithinHexBounds(defender.q, defender.r, currentGridRadius)) continue;
-			if (defender.isRetaliating && defender.retaliationsRemainingThisBurst > 0) {
-				const targetCoords = defender.attemptRetaliationFire();
-				if (targetCoords) {
-					simState.firingsThisStep++;
-					// Calculate directionIndex from the defender's current position to the target
-					const deltaQ_retaliation = targetCoords.q - defender.q; // defender.q, .r are from currentCellsSnapshotForActions
-					const deltaR_retaliation = targetCoords.r - defender.r;
-					const retaliationDirectionIndex = getDirectionIndex(deltaQ_retaliation, deltaR_retaliation);
-					if (retaliationDirectionIndex !== -1) {
-						simState.activeFiringsThisStep.set(defender.id, { // Use defender's unique ID
-							directionIndex: retaliationDirectionIndex,
-							isPrecise: true // Retaliation is precise towards the target hex
-						});
-					}
-					const targetCellKey = `${targetCoords.q},${targetCoords.r}`;
-					const targetedCellFromSnapshot = currentCellsSnapshotForActions.get(targetCellKey); // Check target from snapshot
-					if (targetedCellFromSnapshot && !targetedCellFromSnapshot.isEffectivelyGone && isWithinHexBounds(targetCoords.q, targetCoords.r, currentGridRadius)) {
-						// Barriers will have targetedCell.type === 'barrier', receiveHit will do nothing.
-						const targetCellInWorkingCopy = newCellsWorkingCopy.get(targetCellKey); // Get the actual cell to modify
-						if (targetCellInWorkingCopy && (targetCellInWorkingCopy.type === 'attacker' || targetCellInWorkingCopy.type === 'prey' || targetCellInWorkingCopy.type === 'barrier')) {
-							targetCellInWorkingCopy.receiveHit(defender);
-						} else if (targetCellInWorkingCopy && targetCellInWorkingCopy.type === 'defender' && targetCellInWorkingCopy.id !== defender.id) {
-							targetCellInWorkingCopy.receiveHit(defender);
-						}
-					}
-				}
-			}
-			if (!defender.isRetaliating || defender.retaliationsRemainingThisBurst === 0) {
-			   const randomFireTarget = defender.attemptDefenderRandomFire();
-				if (randomFireTarget) {
-					simState.firingsThisStep++;
-					// Use defender's unique ID as the key
-					simState.activeFiringsThisStep.set(defender.id, { 
-						directionIndex: randomFireTarget.directionIndex, 
-						isPrecise: true 
-					});
-					const targetKey = `${randomFireTarget.q},${randomFireTarget.r}`;
-					const potentialTargetCellFromSnapshot = currentCellsSnapshotForActions.get(targetKey); // Check target from snapshot
-					if (potentialTargetCellFromSnapshot && isWithinHexBounds(randomFireTarget.q, randomFireTarget.r, currentGridRadius) && !potentialTargetCellFromSnapshot.isEffectivelyGone) {
-						// Barriers will have potentialTargetCell.type === 'barrier', receiveHit will do nothing.
-						const targetCellInWorkingCopy = newCellsWorkingCopy.get(targetKey); // Get the actual cell to modify
-						if (targetCellInWorkingCopy && (targetCellInWorkingCopy.type === 'prey' || targetCellInWorkingCopy.type === 'attacker' || targetCellInWorkingCopy.type === 'barrier')) {
-							targetCellInWorkingCopy.receiveHit(defender);
-						} else if (targetCellInWorkingCopy && targetCellInWorkingCopy.type === 'defender' && targetCellInWorkingCopy.id !== defender.id) {
-							targetCellInWorkingCopy.receiveHit(defender);
-						}
-					}
-				}
-			}
-		};
-
-		// Replication Logic (same as before, operates on newCellsWorkingCopy)
-		const pendingReplications = [];
-		for (const cell of cellsToProcess) {
-			if (cell.type === 'barrier' || !isWithinHexBounds(cell.q, cell.r, currentGridRadius) || cell.isEffectivelyGone) continue;
-			
-			if (cell.canReplicate()) {
-				const key = cell.key;
-				const cachedNeighbors = neighborCache.get(key);
-				const emptyNeighbors = [];
-
-				if (cachedNeighbors) {
-					const len = cachedNeighbors.length;
-					for (let i = 0; i < len; i++) {
-						const n = cachedNeighbors[i];
-						const neighborCell = newCellsWorkingCopy.get(n.key);
-						if (n.isValid && (!neighborCell || neighborCell.isEffectivelyGone)) {
-							emptyNeighbors.push({ q: n.q, r: n.r });
-						}
-					}
-				} else {
-					// Fallback if cache is missed
-					const neighborInfos = getNeighborInfos(cell.q, cell.r, newCellsWorkingCopy);
-					const len = neighborInfos.length;
-					for (let i = 0; i < len; i++) {
-						const n = neighborInfos[i];
-						if (isWithinHexBounds(n.q, n.r, currentGridRadius) && (!n.cell || n.cell.isEffectivelyGone)) {
-							emptyNeighbors.push({ q: n.q, r: n.r });
-						}
-					}
-				}
-
-				if (emptyNeighbors.length > 0) {
-					const spot = emptyNeighbors[Math.floor(rng() * emptyNeighbors.length)];
-					pendingReplications.push({ parentOriginalKey: key, parentType: cell.type, spot: spot });
-				} else {
-					cell.resetReplicationCooldown();
+				if (inAtt && !seenAttEnd) seenAttEnd = true;
+				if (tInt === 2) {
+					if (!inDef) { inDef = true; defStart = outIdx; }
+					defEnd = outIdx + 1;
+				} else if (inDef && !seenDefEnd) {
+					seenDefEnd = true;
 				}
 			}
 		}
+		if (!inAtt) { attStart = 0; attEnd = 0; }
+		if (!inDef) { defStart = 0; defEnd = 0; }
 
-		seededShuffle(pendingReplications, rng);
+		stepAttackerFiring(cellsToProcess, attStart, attEnd, newCellsWorkingCopy, currentGridRadius, needActiveFirings);
+		stepDefenderPhase(cellsToProcess, defStart, defEnd, newCellsWorkingCopy, currentGridRadius, needActiveFirings);
+		stepReplication(cellsToProcess, newCellsWorkingCopy, currentGridRadius);
+		stepMovement(cellsToProcess, newCellsWorkingCopy, currentGridRadius);
+		stepCapsuleAndProduction(newCellsWorkingCopy, anyPreyToxinProducer);
 
-		for (const rep of pendingReplications) {
-			const spotKey = `${rep.spot.q},${rep.spot.r}`;
-			if (isWithinHexBounds(rep.spot.q, rep.spot.r, currentGridRadius) && !newCellsWorkingCopy.has(spotKey)) { // Check against working copy
-				const daughter = new Cell(rep.spot.q, rep.spot.r, rep.parentType, `${rep.parentType}-${simState.nextCellId++}`);
-				const parentCell = newCellsWorkingCopy.get(rep.parentOriginalKey);
-				if (parentCell) {
-					parentCell.resetReplicationCooldown();
-					if (parentCell.type === 'prey') {
-						if (simState.config.prey.toxinAttackerTriggered) {
-							// If activated by attacker NL toxins, the daughter starts as a non-producer since it inherits 0 attacker toxins
-							daughter.isPreyToxinProducer = false;
-						} else {
-							daughter.isPreyToxinProducer = parentCell.isPreyToxinProducer;
-						}
-						if (daughter.isPreyToxinProducer && simState.config.prey.releaseOnLysis) {
-							if (daughter.preyToxinLysisThreshold === null) {
-								const minThresh = simState.config.prey.lysisThresholdMin || 200;
-								const maxThresh = simState.config.prey.lysisThresholdMax || 1000;
-								daughter.preyToxinLysisThreshold = getRandomIntInRange(minThresh, maxThresh);
-							}
-						}
-						// Halve the toxins: parent and daughter inherit half each, rounded down to integer
-						const halfNL = Math.floor((parentCell.internalPreyToxinNL || 0) / 2);
-						const halfL = Math.floor((parentCell.internalPreyToxinL || 0) / 2);
-						parentCell.internalPreyToxinNL = halfNL;
-						parentCell.internalPreyToxinL = halfL;
-						daughter.internalPreyToxinNL = halfNL;
-						daughter.internalPreyToxinL = halfL;
-					}
-				}
-				newCellsWorkingCopy.set(spotKey, daughter); // Add to working copy
-			} else {
-				const parentCell = newCellsWorkingCopy.get(rep.parentOriginalKey);
-				if (parentCell && parentCell.replicationCooldown === 0) parentCell.resetReplicationCooldown();
-			}
-		}
+		// Keep sortedActiveCells synced for winner check / external inspection
+		newCellsWorkingCopy.flushSortedActiveCells();
 
-		// Movement Logic
-		const pendingMovements = [];
+		// 2. AI & Toxin Diffusion & Degradation
+		simState.attackerAiGrid = updateAiGrid(simState.attackerAiGrid, simState.config.attacker.qs, newCellsWorkingCopy, currentGridRadius);
+		simState.preyAiGrid = updateAiGrid(simState.preyAiGrid, simState.config.prey.qs, newCellsWorkingCopy, currentGridRadius);
+		simState.preyToxinNLGrid = updateAiGrid(simState.preyToxinNLGrid, simState.config.prey.toxinNL, newCellsWorkingCopy, currentGridRadius, true);
+		simState.preyToxinLGrid = updateAiGrid(simState.preyToxinLGrid, simState.config.prey.toxinL, newCellsWorkingCopy, currentGridRadius, true);
 
-		for (const cell of cellsToProcess) {
-			if (cell.type === 'barrier' || !isWithinHexBounds(cell.q, cell.r, currentGridRadius) || cell.isEffectivelyGone) continue;
-
-			if (cell.canMove()) {
-				const key = cell.key;
-				const cellToModifyInWorkingCopy = newCellsWorkingCopy.get(key);
-				if (!cellToModifyInWorkingCopy) continue;
-
-				let moveConfig;
-				if (cell.type === 'attacker') moveConfig = simState.config.attacker.movement;
-				else if (cell.type === 'prey') moveConfig = simState.config.prey.movement;
-				else if (cell.type === 'defender') moveConfig = simState.config.defender.movement;
-
-				// Check probability of attempting a move
-				if (rng() < moveConfig.probability) {
-					let targetSpot = null;
-					const cachedNeighbors = neighborCache.get(key);
-					const allNeighbors = [];
-					const emptyNeighbors = [];
-
-					if (cachedNeighbors) {
-						const len = cachedNeighbors.length;
-						for (let i = 0; i < len; i++) {
-							const n = cachedNeighbors[i];
-							const neighborCell = newCellsWorkingCopy.get(n.key);
-							const nInfo = {
-								q: n.q,
-								r: n.r,
-								cell: neighborCell,
-								direction: n.direction,
-								directionIndex: n.directionIndex
-							};
-							allNeighbors.push(nInfo);
-							if (n.isValid && (!neighborCell || neighborCell.isEffectivelyGone)) {
-								emptyNeighbors.push({ q: n.q, r: n.r });
-							}
-						}
-					} else {
-						// Fallback if cache is missed
-						const neighborInfos = getNeighborInfos(cell.q, cell.r, newCellsWorkingCopy);
-						const len = neighborInfos.length;
-						for (let i = 0; i < len; i++) {
-							const n = neighborInfos[i];
-							allNeighbors.push(n);
-							if (isWithinHexBounds(n.q, n.r, currentGridRadius) && (!n.cell || n.cell.isEffectivelyGone)) {
-								emptyNeighbors.push({ q: n.q, r: n.r });
-							}
-						}
-					}
-
-					// Decide target based on directionality
-					if (rng() < moveConfig.directionality) {
-						// Prefer empty spot
-						if (emptyNeighbors.length > 0) {
-							if (cell.type === 'attacker' && moveConfig.preyAiAttraction > 0 && rng() < moveConfig.preyAiAttraction) {
-								let bestSpotsAboveThreshold = [];
-								let maxPreyAIAboveThreshold = -1;
-								const attractionThreshold = moveConfig.preyAiAttractionThreshold;
-
-								for (const emptyNeighbor of emptyNeighbors) {
-									const neighborKey = `${emptyNeighbor.q},${emptyNeighbor.r}`;
-									const preyAI = simState.preyAiGrid.get(neighborKey) || 0;
-
-									if (preyAI >= attractionThreshold) {
-										if (preyAI > maxPreyAIAboveThreshold) {
-											maxPreyAIAboveThreshold = preyAI;
-											bestSpotsAboveThreshold = [emptyNeighbor];
-										} else if (preyAI === maxPreyAIAboveThreshold) {
-											bestSpotsAboveThreshold.push(emptyNeighbor);
-										}
-									}
-								}
-								targetSpot = bestSpotsAboveThreshold.length > 0 ? 
-									bestSpotsAboveThreshold[Math.floor(rng() * bestSpotsAboveThreshold.length)] :
-									emptyNeighbors[Math.floor(rng() * emptyNeighbors.length)];
-							} else {
-								targetSpot = emptyNeighbors[Math.floor(rng() * emptyNeighbors.length)];
-							}
-						}
-					} else {
-						const randomNeighborInfo = allNeighbors[Math.floor(rng() * allNeighbors.length)];
-						if (!randomNeighborInfo.cell || randomNeighborInfo.cell.isEffectivelyGone) {
-							targetSpot = { q: randomNeighborInfo.q, r: randomNeighborInfo.r };
-						}
-					}
-
-					if (targetSpot && isWithinHexBounds(targetSpot.q, targetSpot.r, currentGridRadius)) {
-						pendingMovements.push({
-							fromKey: key,
-							toQ: targetSpot.q,
-							toR: targetSpot.r,
-							cell: cellToModifyInWorkingCopy
-						});
-					}
-					cellToModifyInWorkingCopy.resetMovementCooldown();
-				} else {
-					cellToModifyInWorkingCopy.resetMovementCooldown();
-				}
-			}
-		}
-
-		// Process pending movements, shuffling to handle conflicts randomly
-		seededShuffle(pendingMovements, rng);
-		const occupiedThisStep = new Set();
-		for (const move of pendingMovements) {
-			const toKey = `${move.toQ},${move.toR}`;
-			// Check if the target spot is free in the working copy AND hasn't been taken by another move in this same step
-			if (!newCellsWorkingCopy.has(toKey) && !occupiedThisStep.has(toKey)) {
-				// Perform the move
-				newCellsWorkingCopy.delete(move.fromKey); // Remove from old position
-				move.cell.q = move.toQ;
-				move.cell.r = move.toR;
-				move.cell.key = toKey;
-				newCellsWorkingCopy.set(toKey, move.cell); // Place in new position
-				occupiedThisStep.add(toKey); // Mark spot as taken for this step's movements
-			}
-		}
-
-		newCellsWorkingCopy.forEach((cell, key) => {
-			// 1. Check if the capsule system is enabled at all
-			if (!simState.config.prey.capsule.isEnabled) return;
-
-			if (cell.type === 'prey' && !cell.isDead && !cell.isLysing && cell.capsuleLayers < 5 && !cell.isFormingCapsule) {
-				const capsuleConfig = simState.config.prey.capsule;
-				const preyAiConcentration = simState.preyAiGrid.getByCoords(cell.q, cell.r) || 0;
-				let p_synthesis = 0.0;
-
-				const K = capsuleConfig.midpoint;
-				const n = capsuleConfig.cooperativity;
-
-				// 2. Logic now identical to T6SS activation
-				if (K < 0) {
-					p_synthesis = 1.0; // ALWAYS ON
-				} else if (K === 0) {
-					p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0; // ON if AI > 0
-				} else {
-					// Standard Hill function
-					const K_pow_n = Math.pow(K, n);
-					const AI_pow_n = Math.pow(preyAiConcentration, n);
-					if ((K_pow_n + AI_pow_n) > 0) {
-						p_synthesis = AI_pow_n / (K_pow_n + AI_pow_n);
-					}
-				}
-				
-				if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
-				
-				if (rng() < p_synthesis) {
-					cell.isFormingCapsule = true;
-					cell.capsuleCooldown = getRandomIntInRange(
-						capsuleConfig.cooldownMin,
-						capsuleConfig.cooldownMax
-					);
-				}
-			}
-		});
-
-		simState.cells = newCellsWorkingCopy; // Finalize changes to the main cells Map
-
-
-				// 1. AI & Toxin Production (for Attacker and Prey)
-				newCellsWorkingCopy.forEach((cell, key) => {
-					// Attacker AI Production
-					if (cell.type === 'attacker' && !cell.isDead && !cell.isLysing) {
-						const currentAI = simState.attackerAiGrid.getByCoords(cell.q, cell.r) || 0;
-						simState.attackerAiGrid.setByCoords(cell.q, cell.r, currentAI + simState.config.attacker.qs.productionRate);
-					}
-					// Prey AI Production
-					if (cell.type === 'prey' && !cell.isDead && !cell.isLysing) {
-						const currentPreyAI = simState.preyAiGrid.getByCoords(cell.q, cell.r) || 0;
-						simState.preyAiGrid.setByCoords(cell.q, cell.r, currentPreyAI + simState.config.prey.qs.productionRate);
-					}
-					// Prey Toxin Production
-					if (cell.type === 'prey' && !cell.isDead && !cell.isLysing) {
-						const triggerMode = simState.config.prey.triggerMode;
-						const releaseOnLysis = simState.config.prey.releaseOnLysis;
-
-						if (releaseOnLysis) {
-							// Lysis Release Mode (permanent transition once activated)
-							if (!cell.isPreyToxinProducer) {
-								let startProduction = false;
-								if (triggerMode === 'qs') {
-									const qsConfig = simState.config.prey.toxinQS;
-									const preyAiConcentration = simState.preyAiGrid.getByCoords(cell.q, cell.r) || 0;
-									const K = qsConfig.midpoint;
-									const n = qsConfig.cooperativity;
-									let p_synthesis = 0.0;
-									
-									if (K < 0) {
-										p_synthesis = 1.0;
-									} else if (K === 0) {
-										p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0;
-									} else {
-										const K_pow_n = Math.pow(K, n);
-										const AI_pow_n = Math.pow(preyAiConcentration, n);
-										if ((K_pow_n + AI_pow_n) > 0) {
-											p_synthesis = AI_pow_n / (K_pow_n + AI_pow_n);
-										}
-									}
-									if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
-
-									const probability = p_synthesis * (simState.config.prey.startProbability || 0.0);
-									if (probability > 0 && rng() < probability) {
-										startProduction = true;
-									}
-								} else if (triggerMode === 'attacker') {
-									const initThreshold = simState.config.prey.toxinInitiationThreshold !== undefined ? simState.config.prey.toxinInitiationThreshold : 2;
-									if ((cell.accumulatedNonLyticToxins || 0) >= initThreshold) {
-										const probability = simState.config.prey.startProbability || 0.0;
-										if (probability > 0 && rng() < probability) {
-											startProduction = true;
-										}
-									}
-								} else {
-									// Standard mode
-									const startProb = simState.config.prey.startProbability || 0.0;
-									if (startProb > 0 && rng() < startProb) {
-										startProduction = true;
-									}
-								}
-
-								if (startProduction) {
-									cell.isPreyToxinProducer = true;
-									if (cell.preyToxinLysisThreshold === null) {
-										const minThresh = simState.config.prey.lysisThresholdMin || 200;
-										const maxThresh = simState.config.prey.lysisThresholdMax || 1000;
-										cell.preyToxinLysisThreshold = getRandomIntInRange(minThresh, maxThresh);
-									}
-								}
-							}
-
-							// Lysis mode production execution
-							if (cell.isPreyToxinProducer) {
-								const prodNL = simState.config.prey.toxinNL.productionRate || 0;
-								const prodL = simState.config.prey.toxinL.productionRate || 0;
-								cell.internalPreyToxinNL += prodNL;
-								cell.internalPreyToxinL += prodL;
-
-								const totalInternal = cell.internalPreyToxinNL + cell.internalPreyToxinL;
-								const thresh = cell.preyToxinLysisThreshold || 1000;
-								if (totalInternal >= thresh) {
-									cell.isDead = true;
-									cell.isLysing = true;
-									cell.lysisTimer = 10;
-									simState.killedThisStep.prey++;
-								}
-							}
-						} else {
-							// Normal Secretion Mode (continuous release with stochastic activation & max production range limit)
-							if (!cell.isPreyToxinProducer) {
-								let startProduction = false;
-								if (triggerMode === 'qs') {
-									const qsConfig = simState.config.prey.toxinQS;
-									const preyAiConcentration = simState.preyAiGrid.getByCoords(cell.q, cell.r) || 0;
-									const K = qsConfig.midpoint;
-									const n = qsConfig.cooperativity;
-									let p_synthesis = 0.0;
-									
-									if (K < 0) {
-										p_synthesis = 1.0;
-									} else if (K === 0) {
-										p_synthesis = (preyAiConcentration > 0) ? 1.0 : 0.0;
-									} else {
-										const K_pow_n = Math.pow(K, n);
-										const AI_pow_n = Math.pow(preyAiConcentration, n);
-										if ((K_pow_n + AI_pow_n) > 0) {
-											p_synthesis = AI_pow_n / (K_pow_n + AI_pow_n);
-										}
-									}
-									if (Number.isNaN(p_synthesis)) p_synthesis = 0.0;
-
-									const probability = p_synthesis * (simState.config.prey.startProbability || 0.0);
-									if (probability > 0 && rng() < probability) {
-										startProduction = true;
-									}
-								} else if (triggerMode === 'attacker') {
-									const initThreshold = simState.config.prey.toxinInitiationThreshold !== undefined ? simState.config.prey.toxinInitiationThreshold : 2;
-									if ((cell.accumulatedNonLyticToxins || 0) >= initThreshold) {
-										const probability = simState.config.prey.startProbability || 0.0;
-										if (probability > 0 && rng() < probability) {
-											startProduction = true;
-										}
-									}
-								} else {
-									// Standard mode
-									const startProb = simState.config.prey.startProbability || 0.0;
-									if (startProb > 0 && rng() < startProb) {
-										startProduction = true;
-									}
-								}
-
-								if (startProduction) {
-									cell.isPreyToxinProducer = true;
-									cell.continuousToxinProduced = 0;
-									const minThresh = simState.config.prey.lysisThresholdMin || 200;
-									const maxThresh = simState.config.prey.lysisThresholdMax || 1000;
-									cell.preyToxinLysisThreshold = getRandomIntInRange(minThresh, maxThresh);
-								}
-							}
-
-							// Normal secretion mode production execution
-							if (cell.isPreyToxinProducer) {
-								const prodNL = simState.config.prey.toxinNL.productionRate || 0;
-								const prodL = simState.config.prey.toxinL.productionRate || 0;
-
-								// Release continuously
-								const currentPreyNL = simState.preyToxinNLGrid.getByCoords(cell.q, cell.r) || 0;
-								simState.preyToxinNLGrid.setByCoords(cell.q, cell.r, currentPreyNL + prodNL);
-
-								const currentPreyL = simState.preyToxinLGrid.getByCoords(cell.q, cell.r) || 0;
-								simState.preyToxinLGrid.setByCoords(cell.q, cell.r, currentPreyL + prodL);
-
-								// Accumulate to track continuous production progress
-								cell.continuousToxinProduced = (cell.continuousToxinProduced || 0) + (prodNL + prodL);
-
-								const thresh = cell.preyToxinLysisThreshold || 1000;
-								if (cell.continuousToxinProduced >= thresh) {
-									// Reach max production limit: stop producing and go back to normal growth
-									cell.isPreyToxinProducer = false;
-									cell.preyToxinLysisThreshold = null;
-									cell.continuousToxinProduced = 0;
-								}
-							}
-						}
-					}
-				});
-
-				// 2. AI & Toxin Diffusion & Degradation
-				simState.attackerAiGrid = updateAiGrid(simState.attackerAiGrid, simState.config.attacker.qs, newCellsWorkingCopy, currentGridRadius);
-				simState.preyAiGrid = updateAiGrid(simState.preyAiGrid, simState.config.prey.qs, newCellsWorkingCopy, currentGridRadius);
-				simState.preyToxinNLGrid = updateAiGrid(simState.preyToxinNLGrid, simState.config.prey.toxinNL, newCellsWorkingCopy, currentGridRadius, true);
-				simState.preyToxinLGrid = updateAiGrid(simState.preyToxinLGrid, simState.config.prey.toxinL, newCellsWorkingCopy, currentGridRadius, true);
-
-		// Update Cumulative Stats (based on what happened in *this* step's calculations)
+		// Update Cumulative Stats
 		simState.cumulativeFirings += simState.firingsThisStep;
 		simState.cumulativeKills.attacker += simState.killedThisStep.attacker;
 		simState.cumulativeKills.prey += simState.killedThisStep.prey;
@@ -5610,8 +6351,7 @@ async function runSimulationStep() {
 		simState.cumulativeLyses.prey += simState.lysedThisStep.prey;
 		simState.cumulativeLyses.defender += simState.lysedThisStep.defender;
 
-		// Update CPRG (based on lysis from *this* step's calculations and previous LacZ)
-		// Note: totalActiveLacZReleased was updated in cell.decrementCooldowns if lysis occurred.
+		// Update CPRG
 		if (simState.config.prey.lacZPerPrey > 0 && simState.totalActiveLacZReleased > 0 && simState.remainingCPRGSubstrate > 0) {
 			const Vmax_current = simState.config.cprg.k_cat * simState.totalActiveLacZReleased;
 			let convertedThisStep = 0;
@@ -5626,33 +6366,30 @@ async function runSimulationStep() {
 		// --- Advance Time for Next Iteration ---
 		simState.simulationStepCount++;
 
-		// --- Check for Mid-Simulation Data Batching (Offload to IndexedDB silently) ---
+		let offloadMask = 0;
 		const historyLimitBytes = (simState.config.history.sizeLimitMB || 0) * 1024 * 1024;
 		if (simState.config.historyEnabled && historyLimitBytes > 0 && simState.capturedHistoryTotalSize >= historyLimitBytes) {
-			await offloadHistoryToDB();
+			offloadMask |= 1;
+		}
+		if (!isHeadlessCli) {
+			const imageLimitBytes = (simState.config.exports.sizeThresholdForZip || 0) * 1024 * 1024;
+			if (simState.saveImagesEnabled && imageLimitBytes > 0 && simState.capturedImagesTotalSize >= imageLimitBytes) {
+				offloadMask |= 2;
+			}
+			const arenaStateLimitBytes = (simState.config.arenaStateBuffer.sizeLimitMB || 0) * 1024 * 1024;
+			if (simState.saveArenaStatesEnabled && arenaStateLimitBytes > 0 && simState.capturedArenaStatesTSVTotalSize >= arenaStateLimitBytes) {
+				offloadMask |= 4;
+			}
 		}
 
-		const imageLimitBytes = (simState.config.exports.sizeThresholdForZip || 0) * 1024 * 1024;
-		if (simState.saveImagesEnabled && imageLimitBytes > 0 && simState.capturedImagesTotalSize >= imageLimitBytes) {
-			await offloadImagesToDB();
+		if (!isHeadlessCli) {
+			if (simState.isStepping) {
+				simState.isStepping = false;
+				updateButtonStatesAndUI();
+			}
 		}
 
-		const arenaStateLimitBytes = (simState.config.arenaStateBuffer.sizeLimitMB || 0) * 1024 * 1024;
-		if (simState.saveArenaStatesEnabled && arenaStateLimitBytes > 0 && simState.capturedArenaStatesTSVTotalSize >= arenaStateLimitBytes) {
-			await offloadArenaStatesToDB();
-		}
-		
-		// --- Schedule Next Step ---
-		if (simState.isRunning) {
-            const delayForNextStep = isThisFrameRendered ? simState.config.simulationControl.simulationSpeedMs : 0;
-            simState.timeoutId = setTimeout(runSimulationStep, delayForNextStep);
-		}
-
-		if(simState.isStepping) { // If stepping, allow UI to update for next step button press
-			simState.isStepping = false;
-			updateButtonStatesAndUI();
-		}
-
+		return offloadMask;
 	} catch (e) {
 		console.error("Critical error in runSimulationStep:", e);
 		simState.isRunning = false; simState.isStepping = false; clearTimeout(simState.timeoutId);
@@ -5660,7 +6397,35 @@ async function runSimulationStep() {
 		simulationErrorDisplay.textContent = `SIMULATION ERROR: ${e.message}. Check console.`;
 		simulationErrorDisplay.classList.remove('hidden');
 		showEndOfSimulationReport(`Error: ${e.message}`);
-		return;
+		return 0;
+	}
+}
+
+async function runSimulationStep() {
+	if (simState.timeoutId) {
+		clearTimeout(simState.timeoutId);
+		simState.timeoutId = null;
+	}
+	const batchStart = performance.now();
+	while (true) {
+		const renderRate = simState.config.simulationControl.renderRate || 1;
+		const prevStepRendered = (simState.simulationStepCount % renderRate === 0);
+		const offloadMask = runSimulationStepCore();
+		if (offloadMask & 1) await offloadHistoryToDB();
+		if (offloadMask & 2) await offloadImagesToDB();
+		if (offloadMask & 4) await offloadArenaStatesToDB();
+
+		if (!simState.isRunning) {
+			break;
+		}
+		if (prevStepRendered) {
+			simState.timeoutId = setTimeout(runSimulationStep, simState.config.simulationControl.simulationSpeedMs);
+			break;
+		}
+		if (offloadMask !== 0 || (performance.now() - batchStart) >= 12) {
+			simState.timeoutId = setTimeout(runSimulationStep, 0);
+			break;
+		}
 	}
 }
 
@@ -5755,9 +6520,14 @@ async function runSimulationStep() {
 		const exportHeight = simState.imageExportResolution.height;
 		const sizing = setupCanvasAndHexSize(exportWidth, exportHeight, simState.config.hexGridActualRadius);
 
-		const offscreenCanvas = document.createElement('canvas');
-		offscreenCanvas.width = sizing.actualCanvasWidth;
-		offscreenCanvas.height = sizing.actualCanvasHeight;
+		if (!cachedCaptureOffscreenCanvas) {
+			cachedCaptureOffscreenCanvas = document.createElement('canvas');
+		}
+		if (cachedCaptureOffscreenCanvas.width !== sizing.actualCanvasWidth || cachedCaptureOffscreenCanvas.height !== sizing.actualCanvasHeight) {
+			cachedCaptureOffscreenCanvas.width = sizing.actualCanvasWidth;
+			cachedCaptureOffscreenCanvas.height = sizing.actualCanvasHeight;
+		}
+		const offscreenCanvas = cachedCaptureOffscreenCanvas;
 		const offscreenCtx = offscreenCanvas.getContext('2d');
 
 		let cprgBgColor = DEFAULT_CANVAS_BG_COLOR;
@@ -5783,9 +6553,14 @@ async function runSimulationStep() {
 			cprgBgColor
 		);
 		
-		const finalCanvas = document.createElement('canvas');
-		finalCanvas.width = exportWidth;
-		finalCanvas.height = exportHeight;
+		if (!cachedCaptureFinalCanvas) {
+			cachedCaptureFinalCanvas = document.createElement('canvas');
+		}
+		if (cachedCaptureFinalCanvas.width !== exportWidth || cachedCaptureFinalCanvas.height !== exportHeight) {
+			cachedCaptureFinalCanvas.width = exportWidth;
+			cachedCaptureFinalCanvas.height = exportHeight;
+		}
+		const finalCanvas = cachedCaptureFinalCanvas;
 		const finalCtx = finalCanvas.getContext('2d');
 		finalCtx.fillStyle = cprgBgColor; 
 		finalCtx.fillRect(0, 0, exportWidth, exportHeight);
@@ -5974,9 +6749,14 @@ async function runSimulationStep() {
 		const exportHeight = simState.imageExportResolution.height;
 		const sizing = setupCanvasAndHexSize(exportWidth, exportHeight, simState.config.hexGridActualRadius);
 
-		const offscreenCanvas = document.createElement('canvas');
-		offscreenCanvas.width = sizing.actualCanvasWidth;
-		offscreenCanvas.height = sizing.actualCanvasHeight;
+		if (!cachedCaptureOffscreenCanvas) {
+			cachedCaptureOffscreenCanvas = document.createElement('canvas');
+		}
+		if (cachedCaptureOffscreenCanvas.width !== sizing.actualCanvasWidth || cachedCaptureOffscreenCanvas.height !== sizing.actualCanvasHeight) {
+			cachedCaptureOffscreenCanvas.width = sizing.actualCanvasWidth;
+			cachedCaptureOffscreenCanvas.height = sizing.actualCanvasHeight;
+		}
+		const offscreenCanvas = cachedCaptureOffscreenCanvas;
 		const offscreenCtx = offscreenCanvas.getContext('2d');
 
 		const cprgBgColor = canvas.style.backgroundColor || DEFAULT_CANVAS_BG_COLOR;
@@ -5996,9 +6776,14 @@ async function runSimulationStep() {
 			cprgBgColor
 		);
 		
-		const finalCanvas = document.createElement('canvas');
-		finalCanvas.width = exportWidth;
-		finalCanvas.height = exportHeight;
+		if (!cachedCaptureFinalCanvas) {
+			cachedCaptureFinalCanvas = document.createElement('canvas');
+		}
+		if (cachedCaptureFinalCanvas.width !== exportWidth || cachedCaptureFinalCanvas.height !== exportHeight) {
+			cachedCaptureFinalCanvas.width = exportWidth;
+			cachedCaptureFinalCanvas.height = exportHeight;
+		}
+		const finalCanvas = cachedCaptureFinalCanvas;
 		const finalCtx = finalCanvas.getContext('2d');
 		finalCtx.fillStyle = cprgBgColor; 
 		finalCtx.fillRect(0, 0, exportWidth, exportHeight);
@@ -6045,8 +6830,10 @@ async function runSimulationStep() {
 		reportDuration.textContent = simState.simulationStepCount;
 		let finalLiveAttackers = 0, finalLivePrey = 0, finalLiveDefenders = 0;
 		let finalDeadLysingAttackers = 0, finalDeadLysingPrey = 0, finalDeadLysingDefenders = 0;
+		const reportGridRadius = simState.config.hexGridActualRadius;
+		const skipReportBoundsCheck = (simState.cells.allInBounds === true && simState.cells.radius === reportGridRadius);
 		simState.cells.forEach(cell => {
-			if (!isWithinHexBounds(cell.q, cell.r, simState.config.hexGridActualRadius) || cell.isEffectivelyGone) return;
+			if (cell.isEffectivelyGone || (!skipReportBoundsCheck && !isWithinHexBounds(cell.q, cell.r, reportGridRadius))) return;
 			if (cell.isDead || cell.isLysing) {
 				if (cell.type === 'attacker') finalDeadLysingAttackers++;
 				else if (cell.type === 'prey') finalDeadLysingPrey++;
@@ -6284,6 +7071,9 @@ async function runSimulationStep() {
 		settingsContent += `Prey_Capsule_Cooperativity_n\t${simState.config.prey.capsule.cooperativity}\n`;
 		settingsContent += `Prey_Capsule_Cooldown_Min_min\t${simState.config.prey.capsule.cooldownMin}\n`;
 		settingsContent += `Prey_Capsule_Cooldown_Max_min\t${simState.config.prey.capsule.cooldownMax}\n`;
+		if (simState.config.prey.capsule.inheritOnDivision) {
+			settingsContent += `Prey_Capsule_Inheritance_On_Division\ttrue\n`;
+		}
 		settingsContent += `Prey_Toxin_Trigger_Mode\t${simState.config.prey.triggerMode}\n`;
 		settingsContent += `Prey_Toxin_QS_Derepression_Midpoint_K\t${simState.config.prey.toxinQS.midpoint}\n`;
 		settingsContent += `Prey_Toxin_QS_Cooperativity_n\t${simState.config.prey.toxinQS.cooperativity}\n`;
@@ -6958,8 +7748,8 @@ async function exportCurrentStepState() {
 
         if (simState.isScrubbing) {
             const slider = document.getElementById('timeTravelSlider');
-            const stepIndex = parseInt(slider.value);
-            const optimizedState = simState.optimizedHistoryFrames.get(stepIndex);
+            const stepIndex = parseInt(slider.value, 10);
+            const optimizedState = await getHistoryFrame(stepIndex);
             
             if (!optimizedState) {
                 showInfoAlert("Could not find the historical state to export.", "Error");
@@ -8032,6 +8822,7 @@ function updateHoverInfoPanel(q_coord, r_coord, rawStateSource) {
 
     const getGridValue = (gridObj, key) => {
         if (!gridObj) return 0;
+        if (typeof gridObj.getByCoords === 'function') return gridObj.getByCoords(q_coord, r_coord) || 0;
         if (typeof gridObj.get === 'function') return gridObj.get(key) || 0;
         if (Array.isArray(gridObj)) {
             const entry = gridObj.find(e => e[0] === key);
@@ -8053,7 +8844,9 @@ function updateHoverInfoPanel(q_coord, r_coord, rawStateSource) {
     const cellsDataSource = rawStateSource.state ? rawStateSource.state.cells : rawStateSource.cells;
     let plainCellData = null;
 
-    if (cellsDataSource instanceof Map) {
+    if (cellsDataSource && typeof cellsDataSource.getByCoords === 'function') {
+        plainCellData = cellsDataSource.getByCoords(q_coord, r_coord);
+    } else if (cellsDataSource instanceof Map) {
         plainCellData = cellsDataSource.get(simpleKey);
     } else if (Array.isArray(cellsDataSource)) {
         const cellSchema = rawStateSource.cell_schema || CELL_SCHEMA;
@@ -8142,6 +8935,7 @@ function updateHoverInfoPanel(q_coord, r_coord, rawStateSource) {
                     }
                     if (Number.isNaN(p_synthesis_hover)) p_synthesis_hover = 0.0;
                     infoHtml += formatCellProperty("Capsule P(Derepression)", p_synthesis_hover.toFixed(3));
+                    infoHtml += formatCellProperty("Capsule Inherit", Boolean(capsuleConfig.inheritOnDivision));
                 }
                 const toxinQSConfig = simState.config.prey.toxinQS;
                 if (toxinQSConfig && toxinQSConfig.isRegulated) {
@@ -8195,15 +8989,12 @@ async function handleCanvasHover(event) {
 
     let stateSourceForInspector = simState; // Default to the live state
 
-    // Determine the correct source of data for the inspector without rehydrating
-    if (simState.isScrubbing) {
+    // Inspect the recorded history frame only when scrubbing or playing back history;
+    // when live (running or paused at the latest step), read live simState directly in O(1).
+    if (simState.isScrubbing || simState.isHistoryPlaying) {
         const slider = document.getElementById('timeTravelSlider');
-        const stepIndex = parseInt(slider.value);
+        const stepIndex = parseInt(slider.value, 10);
         stateSourceForInspector = await getHistoryFrame(stepIndex);
-    } else if (simState.isRunning && simState.optimizedHistoryFrames.size > 0) {
-        const allKeys = [...simState.optimizedHistoryFrames.keys()];
-        const lastStepKey = allKeys.length > 0 ? allKeys.reduce((a, b) => a > b ? a : b) : 0;
-        stateSourceForInspector = await getHistoryFrame(lastStepKey);
     }
     
     // Pass the raw (or live) state source directly to the inspector
@@ -8592,7 +9383,12 @@ async function initializeSimulationCore() {
 					populateCellsRandomly();
 					simState.isInitialized = true;
 				}
-			}			
+			} else {
+				// Ensure custom arenas (arenaFileURL / cellsData) apply Simulation_Seed deterministically
+				initializeSeededRNG(simulationSeedInput.value);
+				reinitializeAllCellStates();
+				simState.isInitialized = true;
+			}
 
             drawGrid();
             updateStats();

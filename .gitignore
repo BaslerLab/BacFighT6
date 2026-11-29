@@ -1,0 +1,19 @@
+# Node.js dependencies (optional, only required for PNG/MP4 rendering)
+node_modules/
+
+# Temporary CLI compilation caches
+cli_engine_compiled_*.js
+render_engine_compiled_*.js
+
+# Common local simulation outputs and logs
+batch_results/
+visual_outputs/
+out/
+tmp/
+*.log
+*.bft6
+*.mp4
+
+# OS junk
+.DS_Store
+Thumbs.db

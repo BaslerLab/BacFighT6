@@ -1,5 +1,6 @@
-// Simulation of T6SS-mediated Bacterial Interactions - ver. 10.4 (6.7.2026)
-// Copyright (c) 2025 Marek Basler
+// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11 (29.11.2026)
+// Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
+// Copyright (c) 2025-2026 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 // Details: https://creativecommons.org/licenses/by/4.0/
 //
@@ -117,6 +118,7 @@ const AppConfig = {
 		"Prey_Capsule_Cooperativity_n": 4,
 		"Prey_Capsule_Cooldown_Min_min": 10,
 		"Prey_Capsule_Cooldown_Max_min": 20,
+		"Prey_Capsule_Inheritance_On_Division": false,
 
 		"Defender_Initial_Count": 10,
 		"Defender_Replication_Mean_min": 25,
@@ -242,7 +244,8 @@ const AppConfig = {
 			"CPRG_LacZ_kcat_Units_per_min_per_LacZ": 0,
 		},
 		'preytoxin': {
-			"Defender_Initial_Count": 0
+			"Defender_Initial_Count": 0,
+			"CPRG_LacZ_kcat_Units_per_min_per_LacZ": 0
 		}
     },
     
@@ -262,6 +265,7 @@ const AppConfig = {
         titfortatFillPercent: 50,
         capsuleProtectionPercent: 100,
         capsuleLayerTime: 5,
+        capsuleInheritance: false,
         capsuleFillPercent: 10,
         capsuleAttPreyRatioIndex: 4,
         predationEffectorType: 'both_sensitive',
@@ -283,6 +287,7 @@ const AppConfig = {
         preyQSProd: 30,
         preyQSK: 3000,
         preyQSN: 4,
+        preyQSInheritCapsule: false,
         brArenaRadius: 50,
         brFillPercent: 30,
         brAttackerPercent: 10,
@@ -295,6 +300,7 @@ const AppConfig = {
         brPreyMovement: false,
         brPreyAi: true,
         brPreyCapsule: true,
+        brPreyCapsuleInherit: false,
         brPreyToxin: true,
         brPreyToxinStartProb: 0.01,
         brDefMovement: true,
@@ -332,7 +338,7 @@ const AppConfig = {
             types: {
                 lytic_only: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 999, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Att_NL_Percent": 100, "Prey_Resistance_vs_Att_L_Percent": 0, "Prey_Sensitivity_vs_Def_NL_Units_to_Die": 999, "Prey_Sensitivity_vs_Def_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Def_NL_Percent": 100, "Prey_Resistance_vs_Def_L_Percent": 0 },
                 nonlytic_only: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 999, "Prey_Resistance_vs_Att_NL_Percent": 0, "Prey_Resistance_vs_Att_L_Percent": 100, "Prey_Sensitivity_vs_Def_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Def_L_Units_to_Lyse": 999, "Prey_Resistance_vs_Def_NL_Percent": 0, "Prey_Resistance_vs_Def_L_Percent": 100 },
-                both_sensitive: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 4, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 4, "Prey_Resistance_vs_Att_NL_Percent": 10, "Prey_Resistance_vs_Att_L_Percent": 10, "Prey_Sensitivity_vs_Def_NL_Units_to_Die": 4, "Prey_Sensitivity_vs_Def_L_Units_to_Lyse": 4, "Prey_Resistance_vs_Def_NL_Percent": 10, "Prey_Resistance_vs_Def_L_Percent": 10 }
+                both_sensitive: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Att_NL_Percent": 0, "Prey_Resistance_vs_Att_L_Percent": 0, "Prey_Sensitivity_vs_Def_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Def_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Def_NL_Percent": 0, "Prey_Resistance_vs_Def_L_Percent": 0 }
             },
             handler: (config) => {
                 const ratio = AppConfig.ui.RATIO_VALUES[config.sensitivityAttPreyRatioIndex];
@@ -373,7 +379,8 @@ const AppConfig = {
                 return {
                     "Prey_Capsule_Max_Protection_Percent": config.capsuleProtectionPercent,
                     "Prey_Capsule_Cooldown_Min_min": config.capsuleLayerTime,
-                    "Prey_Capsule_Cooldown_Max_min": config.capsuleLayerTime
+                    "Prey_Capsule_Cooldown_Max_min": config.capsuleLayerTime,
+                    "Prey_Capsule_Inheritance_On_Division": Boolean(config.capsuleInheritance)
                 };
             }
         },
@@ -381,7 +388,7 @@ const AppConfig = {
             types: {
                 lytic_only: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 999, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Att_NL_Percent": 100, "Prey_Resistance_vs_Att_L_Percent": 0 },
                 nonlytic_only: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 999, "Prey_Resistance_vs_Att_NL_Percent": 0, "Prey_Resistance_vs_Att_L_Percent": 100 },
-                both_sensitive: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 4, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 4, "Prey_Resistance_vs_Att_NL_Percent": 10, "Prey_Resistance_vs_Att_L_Percent": 10 }
+                both_sensitive: { "Prey_Sensitivity_vs_Att_NL_Units_to_Die": 3, "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": 3, "Prey_Resistance_vs_Att_NL_Percent": 0, "Prey_Resistance_vs_Att_L_Percent": 0 }
             },
             handler: (config) => {
                 const ratio = AppConfig.ui.RATIO_VALUES[config.predationAttPreyRatioIndex];
@@ -417,7 +424,8 @@ const AppConfig = {
                     "Attacker_QS_Cooperativity_n": config.attackerQSN,
                     "Prey_QS_Production_Rate_per_min": config.preyQSProd,
                     "Prey_Capsule_Derepression_Midpoint_K": config.preyQSK,
-                    "Prey_Capsule_Cooperativity_n": config.preyQSN
+                    "Prey_Capsule_Cooperativity_n": config.preyQSN,
+                    "Prey_Capsule_Inheritance_On_Division": Boolean(config.preyQSInheritCapsule)
                 };
             }
         },
@@ -426,12 +434,17 @@ const AppConfig = {
                 updateInputElement('arenaGridRadiusInput', config.preyToxinArenaRadius);
                 const ratio = AppConfig.ui.RATIO_VALUES[config.preyToxinAttPreyRatioIndex];
                 calculateAndSetCellCounts(config.preyToxinFillPercent, ratio, false);
+                const mode = config.preyToxinTriggerMode;
                 return {
                     "Prey_Toxin_Release_On_Lysis": config.preyToxinLysis === 'yes',
                     "Prey_Toxin_Start_Probability_Percent": config.preyToxinStartProb,
                     "Prey_Toxin_NL_Production_Rate_per_min": config.preyToxinNLProd,
                     "Prey_Toxin_L_Production_Rate_per_min": config.preyToxinLProd,
-                    "Prey_Toxin_Trigger_Mode": config.preyToxinTriggerMode
+                    "Prey_Toxin_Trigger_Mode": mode,
+                    "Prey_QS_Production_Rate_per_min": (mode === 'qs') ? 30 : 0,
+                    "Prey_Toxin_QS_Derepression_Midpoint_K": (mode === 'qs') ? 1000 : -1,
+                    "Prey_Sensitivity_vs_Att_NL_Units_to_Die": (mode === 'attacker') ? 6 : 3,
+                    "Prey_Sensitivity_vs_Att_L_Units_to_Lyse": (mode === 'attacker') ? 6 : 5
                 };
             }
         },
@@ -443,8 +456,8 @@ const AppConfig = {
                     '2': { "Attacker_Movement_Probability_Percent": 50, "Attacker_Movement_Prey_AI_Attraction_Percent": 100 } // 'AI'
                 },
                 qs: {
-                    'true': { "Attacker_QS_Activation_Midpoint_K": 1000 },
-                    'false': { "Attacker_QS_Activation_Midpoint_K": -1 }
+                    'true': { "Attacker_QS_Activation_Midpoint_K": 1000, "Attacker_QS_Production_Rate_per_min": 100 },
+                    'false': { "Attacker_QS_Activation_Midpoint_K": -1, "Attacker_QS_Production_Rate_per_min": 0 }
                 },
                 kin: {
                     'true': { "Attacker_T6SS_Kin_Exclusion_Percent": 100 },
@@ -533,6 +546,7 @@ const AppConfig = {
                     const aiLinkLogic = logic.prey.capsuleAiLink[config.brPreyAi];
                     Object.assign(settingsToApply, aiLinkLogic);
                 }
+                settingsToApply["Prey_Capsule_Inheritance_On_Division"] = Boolean(config.brPreyCapsule && config.brPreyCapsuleInherit);
 
                 Object.assign(settingsToApply, logic.defender.movement[config.brDefMovement]);
                 Object.assign(settingsToApply, logic.defender.selectivity[config.brDefSelectivity]);

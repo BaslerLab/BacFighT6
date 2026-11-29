@@ -1,8 +1,13 @@
-# BacFighT6: Simulation of T6SS-mediated Bacterial Interactions
+# BacFighT6: Interactive WebApp & Headless CLI Simulator for T6SS-Mediated Bacterial Interactions
 
-**Version:** 10.4 (6.7.2026)
+**Version:** 11 (29.11.2026) — Unified WebApp + CLI + AI Agent Edition
 
-**Developed by:** Marek Basler (University of Basel, Biozentrum) with assistance from Gemini 2.5 - 3.5.
+**Developed by:** [Marek Basler](https://www.biozentrum.unibas.ch/basler) (University of Basel, Biozentrum) with Antigravity.
+
+> **Interactive WebApp & Bit-Identical CLI in One Repository:**
+> - **Browser WebApp (GitHub Pages):** [**🚀 Launch Live Battle Royale Demo**](https://baslerlab.github.io/BacFighT6/index.html?preset=battleroyale) (served directly from `index.html`, `config.js`, `script.js`, and `libs/`).
+> - **Headless CLI Engine (`headless.js`, `render.js`, `run_parallel.js`):** Executes the **exact same `config.js` and `script.js`** in Node.js with **100% bit-for-bit deterministic parity** (verified across 400,000-step Battle Royale SHA-256 benchmarks) and website-identical PNG / MP4 rendering. See **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** below.
+> - **For AI Coding Agents (Claude Code, Cursor, Gemini CLI, Codex, Antigravity):** See **[`AGENTS.md`](./AGENTS.md)** (and [`CLAUDE.md`](./CLAUDE.md) / [`skills/bacfight6/SKILL.md`](./skills/bacfight6/SKILL.md)) for instant installation, complete `config.js` parameter tables, physical bounds, `-arena` TSV recipes, and worker IPC usage—no need to read `script.js`.
 
 **Inspired by:**
 * Pukatzki et al. 2006 (<https://doi.org/10.1073/pnas.0510322103>)
@@ -152,7 +157,7 @@ This panel features the main simulation parameters as well as advanced controls 
 * **Export Step (JSON):** Exports the complete state of the currently viewed time step (live or historical) into a single, human-readable JSON file. This file contains all settings, cell properties, AI grid concentrations, and the precise RNG state, making it ideal for debugging or for use with the "Import Step" feature.
 
 ### 5.5. General Settings (Panel)
-* **Load Preset Scenario:** Opens a modal allowing selection from various pre-defined parameter configurations. When you click a preset box to select it, you can adjust specific interactive sliders (e.g. fill percentage, cell ratios, AI levels) or selectors (e.g. selectivity, lysis/release mode, trigger mechanism) directly within that preset's panel *before* running it. Clicking **"Apply Selected Preset & Close"** will apply these customized overrides, reset the arena and RNG, and randomly populate the cells.
+* **Load Preset Scenario:** Opens a modal allowing selection from various pre-defined parameter configurations. When you click a preset box to select it, you can adjust specific interactive sliders (e.g. fill percentage, cell ratios, AI levels, or capsule inheritance) or selectors (e.g. selectivity, lysis/release mode, trigger mechanism) directly within that preset's panel *before* running it. Clicking **"Apply Selected Preset & Close"** resets parameters to clean defaults (`SIMULATION_DEFAULTS`), applies the selected preset's overrides and your custom slider choices, resets the arena and RNG, and populates the cells.
 * **Import/Export Settings (TSV):** Loads or saves a full set of simulation parameters from a TSV file.
 * **Copy Shareable Link 🔗:** Generates and copies a URL to your clipboard that reproduces your current simulation state.
     * **What it saves:** The current **RNG Seed** and every **Parameter** that differs from the default values.
@@ -237,6 +242,7 @@ This section of the control panel is tabbed for **Attacker**, **Prey**, and **De
     * **Max Protection (%):** The maximum protection chance provided by a full 5-layer capsule. Each layer provides 1/5th of this value.
     * **Derepression Midpoint (K) & Cooperativity (n):** Controls for the derepression switch that responds to local Prey AI concentration. Setting K to `-1` makes capsule synthesis always-on (constitutive).
     * **Capsule Cooldown Min/Max (min):** The randomized time range required to synthesize one protective capsule layer.
+    * **Inherit Capsule on Division (`Prey_Capsule_Inheritance_On_Division`):** Off (`false`) by default in all presets; when enabled (`true`), a dividing Prey cell transfers `floor(capsuleLayers / 2)` capsule layers to the daughter cell and keeps the remainder.
 
 #### 3. Defender Tab
 * **Retaliation Behavior:**
@@ -385,6 +391,7 @@ A cell's initial random state (e.g., its starting `replicationCooldown`) is set 
         * If **K = 0**: Synthesis is triggered if **any** AI is present (`AI > 0`).
         * If **K < 0**: Synthesis is **Always ON** (constitutively derepressed), regardless of the AI level.
     * **Protection Effect:** When an attack hits a prey with a capsule, there is a chance the attack is rendered harmless. The maximum protection offered by a full 5-layer capsule is set by the user via the **"Max Protection (%)"** setting. Each layer provides 1/5th of this total protection (e.g., if Max Protection is 80%, each layer gives a 16% chance to block an attack).
+    * **Maternal Capsule Inheritance (Opt-In):** By default (`Prey_Capsule_Inheritance_On_Division = false`), daughter Prey cells begin with 0 capsule layers. When enabled (via the Prey tab or Presets 5, 8, and 10), dividing Prey split their `capsuleLayers` 50/50 (`floor(layers / 2)` to the daughter cell and remaining layers retained by the mother).
 * **Toxin Production & Release:** Prey cells can synthesize their own bacteriocin toxins (Bacteriocin NL and L) to damage or compete against rival cell types.
     * **Release Modes:**
         * *Continuous (Standard) Release:* Toxins are secreted directly and continuously into the local grids (`preyToxinNLGrid` and `preyToxinLGrid`) at each step. Cells only start toxin production stochastically based on the **Stochastic Start Prob.** (which defaults to 0). Upon starting production, each cell chooses a target limit (max production) randomly from the configured range (200-1000). While producing, cell division is arrested, and the cell is visually marked with a **small mid-green center dot**. Once the cumulative toxin produced reaches its target limit, production is disabled and the cell returns to normal growth and division.
@@ -561,7 +568,7 @@ The available preset scenarios are:
 * **2. Prey Sensitivity / Effector Type:** Explores how different Prey sensitivities (to lytic vs. non-lytic toxins, or both) influence interactions. Defenders are typically disabled.
 * **3. Contact Sensing & Kin Exclusion:** Investigates the impact of Attacker T6SS firing strategies like biased targeting of adjacent cells and avoiding self-attack. Defenders are typically disabled.
 * **4. Tit-for-Tat Dynamics:** Sets up scenarios with all three cell types to explore retaliatory strategies, where Defenders respond to Attacker attacks, and Prey might have differential susceptibility. Parameters often include varying Defender retaliation accuracy vs. random firing.
-* **5. Role of Capsule in Protection:** Disables defenders and sets the prey capsule to be constitutively active, allowing exploration of capsule protection levels and synthesis time.
+* **5. Role of Capsule in Protection:** Disables defenders and sets the prey capsule to be constitutively active, allowing exploration of capsule protection levels, synthesis time, and optional maternal capsule inheritance on division (off by default).
 * **6. Predation by T6SS Activity:** Disables defenders and normal attacker replication, forcing attackers to rely on the "Replication Reward" system for proliferation, linking killing to fitness.
 * **7. Role of Movement in Killing:** Disables defenders and provides sliders to configure prey AI production and attacker movement (probability, directionality), allowing exploration of chemotaxis and mobility in predation.
 * **8. Quorum Sensing Dynamics:** Disables defenders and enables the Prey capsule system. This preset provides a two-column layout to configure two separate QS systems: Attacker T6SS activation (via Attacker AI) and Prey capsule synthesis (via Prey AI). Sliders are available for AI production, activation/derepression midpoint (K), and cooperativity (n) for both systems, in addition to shared controls for cell density and ratio.
@@ -571,10 +578,10 @@ The available preset scenarios are:
     * **Population Mix:** Two linked sliders control the **Attacker %** and **Defender %**, with the remaining population automatically assigned as **Prey**.
     * **Strategy Switches:**
         * **Attacker:** Sliders/checkboxes for **Movement** (No/Yes/AI), **QS Regulated T6SS**, **Kin Exclusion**, **Contact Sensing**, and **Predation**.
-        * **Prey:** Checkboxes for **Movement**, **AI Production**, **Capsule** (capsule logic is linked to AI production), and **Toxin Production**.
+        * **Prey:** Checkboxes for **Movement**, **AI Production**, **Capsule** (with optional **Inherit on Division**, off by default), and **Toxin Production**.
         * **Defender:** Checkboxes/sliders for **Movement**, **Selectivity** (Low/Med/High), and **Predation**.
 
-Applying a preset will **only override the specific settings** relevant to that scenario, leaving all other parameters (like Arena Radius or any settings you have manually changed) untouched. You can use the "Reset Settings to Defaults" button if you wish to return to a baseline state before applying a preset. You can further tweak any settings after applying a preset.
+Applying a preset first resets parameters to clean defaults (`SIMULATION_DEFAULTS`) and then applies the overrides and custom slider settings relevant to that scenario. You can further tweak any settings after applying a preset.
 
 ## 10. Data Export & Import
 
@@ -775,7 +782,93 @@ The sequence of these parameters in your URL dictates the final setup.
 * **URL Encoding:** Values in URLs, especially if they are other URLs or strings with special characters (like spaces, `&`, `?`, `=`), must be properly URL-encoded. Browsers often handle this if you copy-paste a full URL, but be mindful if constructing links manually or programmatically (e.g., JavaScript's `encodeURIComponent()`).
 * **Debugging:** Open your browser's JavaScript console (usually F12). The simulation logs messages about which URL parameters it's processing and any errors encountered (e.g., file not found, CORS issues, malformed data). This is very helpful for troubleshooting your URLs.
 
-## 11. Technical Notes & Considerations
+## 11. Headless CLI Engine, Batch Execution & AI Agents
+
+Because the CLI executes the **exact same `config.js` and `script.js`** used by the browser WebApp (and uses the bundled PRNG `libs/seedrandom.min.js`), any URL parameter string or `-settings` / `-arena` TSV yields **100% identical** trajectories, final counts, `_data_table.tsv` logs, and `.bft6` histories in Node.js as in your browser.
+
+### 11.1. Dependencies & Installation
+
+| Capability | Required Dependencies | Install Command |
+|---|---|---|
+| **Headless Simulation (`.tsv` metrics & `.bft6` history)** | **Node.js >= 18** only (zero external packages required; `libs/` is bundled) | `git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6` |
+| **Website-Identical PNG Frame Export (`headless.js` / `render.js`)** | `@napi-rs/canvas` (Skia 2D engine) | `npm install` |
+| **MP4 Video Encoding (`-video true`)** | `@napi-rs/canvas` + **`ffmpeg`** in `PATH` | `npm install` + install `ffmpeg` |
+| **Multi-Folder Batch Summary (`universal_summary.py`)** | Python 3 (standard library only) | — |
+
+Run a 5-second smoke test to verify installation:
+```bash
+npm run test:smoke
+```
+
+### 11.2. Using BacFighT6 with AI Coding Agents (Claude Code, Cursor, Gemini CLI, Codex)
+
+This repository ships with built-in AI agent instructions (`AGENTS.md`, `CLAUDE.md`, and `skills/bacfight6/SKILL.md`) so coding agents can install, inspect parameters, design custom spatial arenas, run parallel parameter sweeps, and render videos **without needing to read the 10,000-line `script.js`**.
+
+Example prompts you can give your coding agent after pointing it at `https://github.com/BaslerLab/BacFighT6`:
+- *"Clone `https://github.com/BaslerLab/BacFighT6`, verify the headless CLI works on a quick smoke test, and summarize what biological mechanisms it models."*
+- *"Read `AGENTS.md` and sweep `Attacker_T6SS_Kin_Exclusion_Percent` from 0 to 100% across 20 seeds in the Battle Royale preset; plot Prey survival and give me a clickable WebApp link to the best replicate."*
+- *"Design a custom `-arena` TSV with a 2-hex-wide zig-zag barrier channel guarded by Defenders, test Lytic vs. Non-Lytic T6SS across 16 seeds, and render a CPRG-free 1000x1000 MP4 video."*
+
+*(Optional portable skill: copy `skills/bacfight6/` into `~/.claude/skills/` or `.agents/skills/` to let your agent bootstrap and run BacFighT6 from any working directory.)*
+
+### 11.3. Single-Run Headless Simulation (`headless.js`)
+
+```bash
+node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
+```
+
+| Flag | Argument | Description |
+|---|---|---|
+| `-output` | `<dir>` | Output directory (created automatically; default `.`) |
+| `-prefix` | `<name>` | Custom filename prefix (default `[YYMMDDHHMMSS]_[PID]`) |
+| `-winner` | `true\|false` | Stop early once <= 1 live cell type remains (default `false`) |
+| `-optimized` | `true\|false` | Load bit-exact optimizations in `optimized_functions.js` (default `true`) |
+| `-settings` | `<file.tsv>` | Load WebApp `_settings.tsv` before applying CLI URL parameter overrides |
+| `-arena` | `<file.tsv>` | Load custom hex layout (`q\tr\ttype`: `attacker`, `prey`, `defender`, `barrier`) |
+| `-images` | `true\|false` | Export `image_00000.png` sequence into `<prefix>_images/` (needs `@napi-rs/canvas`) |
+| `-imagesize` | `<px>` | Square PNG/video resolution in px (default `1000`) |
+| `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg`) |
+| `-fps` | `<number>` | Video framerate in FPS (default `30`) |
+| `-vpreset` | `<name>` | `ffmpeg` x264 preset (e.g. `fast`, `medium`) |
+| `-crf` | `<int>` | `ffmpeg` CRF quality (e.g. `23`) |
+| `-vthreads` | `<int>` | `ffmpeg` thread limit (useful during concurrent video renders) |
+| `-webapp_url` | `<url>` | Base URL written into `<prefix>_webapp_link.txt` |
+
+**Common Examples:**
+```bash
+# 1. Fast statistics-only run (disabled heavy history/state export)
+node --max-old-space-size=8192 headless.js -output out -prefix br_42 \
+  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
+
+# 2. Custom -arena TSV + URL overrides (set initial counts to 0 so random cells are not added)
+node --max-old-space-size=8192 headless.js -output out -prefix arena_test -arena examples/battle_royale_arena_layout_v10.tsv -settings examples/battle_royale_settings_v10.tsv \
+  "Attacker_Initial_Count=0&Prey_Initial_Count=0&Defender_Initial_Count=0&Simulation_Seed=42"
+
+# 3. Clean white-canvas MP4 video (CPRG reporter turned off)
+node --max-old-space-size=8192 headless.js -output out -prefix movie -video true -images false -imagesize 1000 -fps 30 \
+  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&CPRG_LacZ_kcat_Units_per_min_per_LacZ=0&Prey_LacZ_Units_per_Lysis=0"
+```
+
+### 11.4. Offline `.bft6` History Renderer (`render.js`)
+
+Render PNG frames or H.264 MP4 videos retroactively from any `.bft6` history archive saved by either the WebApp or `headless.js`:
+```bash
+node render.js session.bft6 -from 0 -to 3000 -rate 5 -size 1000 -video true -fps 30
+```
+
+### 11.5. Parallel Batch Execution (`run_parallel.js` & `universal_summary.py`)
+
+Run multi-seed or parameter batches across multiple CPU cores simultaneously:
+```bash
+node run_parallel.js --workers 8 --iterations 32 --outdir ./batch_results \
+  --params "preset=battleroyale&Simulation_Duration_Minutes=3000&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
+```
+Scan nested output directories for `*_report.txt` files and compile master summary TSVs:
+```bash
+python3 universal_summary.py ./batch_results
+```
+
+## 12. Technical Notes & Considerations
 
 * **Browser:** Best viewed on modern desktop browsers (Chrome, Firefox, Edge, Safari) that fully support HTML5 Canvas and modern JavaScript (ES6+).
 * **Performance:** Very large arena radii (e.g., >40-50) combined with high cell densities and long simulation durations can become computationally intensive and slow down the browser, especially if per-step image/state saving is enabled.
@@ -791,7 +884,8 @@ This work (BacFighT6: Simulation of T6SS-mediated Bacterial Interactions), avail
 [cc-by]: https://creativecommons.org/licenses/by/4.0/
 [cc-by-shield]: https://img.shields.io/badge/License-CC%20BY%204.0-lightgrey.svg
 
-**Copyright (c) 2025 [Marek Basler](https://www.biozentrum.unibas.ch/basler)**
+**Developed by:** [Marek Basler](https://www.biozentrum.unibas.ch/basler) (University of Basel, Biozentrum) with Antigravity  
+**Copyright (c) 2025-2026 [Marek Basler](https://www.biozentrum.unibas.ch/basler)**
 
 You are free to:
 * **Share** — copy and redistribute the material in any medium or format for any purpose, even commercially.
