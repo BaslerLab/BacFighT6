@@ -22,17 +22,17 @@
   },
   {
     "task_id": 4,
-    "slug": "cprg_lacz_reporter_assay",
+    "slug": "prey_vs_defender_collateral_warfare_matrix",
     "category": "A: Onboarding, Environment & Determinism",
-    "title": "CPRG/LacZ Colorimetric Lysis Assay Modeling",
-    "scientist_prompt": "In my wet lab we quantify T6SS killing via LacZ release and CPRG conversion to a magenta product. Set up an Attacker vs Prey simulation (`Arena_Radius=25`, `Simulation_Duration_Minutes=600`, seed 101) with the CPRG reporter active (`CPRG_LacZ_kcat_Units_per_min_per_LacZ=5`, `Prey_LacZ_Units_per_Lysis=5`), and compare Lytic-only, Non-Lytic-only, and Both-Sensitive Prey. Plot CPRG converted and instantaneous conversion velocity over time, and render a final PNG frame for each condition showing the magenta CPRG background tint."
+    "title": "Prey-vs-Defender Collateral Sensitivity & Resistance Matrix",
+    "scientist_prompt": "In three-species biofilms, Defender random firing and retaliation exert collateral killing on neighboring Prey (Basler et al. 2013), yet many Battle Royale setups overlook Prey-vs-Defender asymmetry. Using `R=25`, `T=1000`, equal 1:1:1 initial counts (`Attacker_Initial_Count=150`, `Prey_Initial_Count=150`, `Defender_Initial_Count=150`), and `Defender_Random_Fire_Chance_Percent=5` (`Defender_Random_Fire_Cooldown_Min_min=4`, `Defender_Random_Fire_Cooldown_Max_min=8`), run a 4x4 factorial sweep across `Prey_Sensitivity_vs_Def_NL_Units_to_Die` `{2, 4, 8, 20}`, `Prey_Sensitivity_vs_Def_L_Units_to_Lyse` `{2, 4, 8, 20}`, `Prey_Sensitivity_vs_Def_Base_Lysis_Delay_min` `{10, 40}`, and `Prey_Resistance_vs_Def_NL_Percent` / `Prey_Resistance_vs_Def_L_Percent` `{0, 50, 90}` (compared against `Prey_Resistance_vs_Att_NL_Percent` / `Prey_Resistance_vs_Att_L_Percent` `{10, 50}`), with 8 seeds per cell. Identify the exact collateral-vulnerability threshold where Defenders switch from rescuing Prey to driving Prey extinction."
   },
   {
     "task_id": 5,
-    "slug": "settings_tsv_roundtrip_and_overrides",
+    "slug": "ver1101_env_check_params_file_and_cwd_portability",
     "category": "A: Onboarding, Environment & Determinism",
-    "title": "Using Bundled Example Settings/Arena with CLI Overrides",
-    "scientist_prompt": "I want to start from the example settings and arena layout files shipped in `examples/`, shorten the simulation to 500 minutes, turn off Attacker kin exclusion (`Attacker_T6SS_Kin_Exclusion_Percent=0`), and run with seed 42 (plus a baseline run with kin exclusion still at 100%). Verify that my CLI overrides properly override the TSV settings file without spawning extra random cells on top of the example arena, and compare both outcomes."
+    "title": "Environment Diagnostics (`env_check.js`), Custom `FFMPEG_PATH`, `-params_file`, and External-CWD Pipeline",
+    "scientist_prompt": "Verify BacFighT6's CLI portability and pipeline tooling end to end without modifying repo source files: (1) run `node env_check.js`, `npm run env:check`, `node env_check.js --strict`, and test an overridden `FFMPEG_PATH` (valid vs intentionally broken path) checking exit codes and diagnostics; (2) construct a very long parameter file containing a 400-coordinate `cellsData` multi-ring arena and pass it via `headless.js -params_file` alongside `-export_final_arena false` (proving no `_final_arena.tsv` is emitted); (3) invoke `run_parallel.js` from an external working directory (`/tmp/...`) using relative `--outdir`, relative `--settings examples/battle_royale_settings_v10.tsv`, relative `--arena` with `{seed}`, and `--export_final_arena false`, confirming all outputs land cleanly in the CWD-resolved `--outdir` with identical single-run SHA-256 parity."
   },
   {
     "task_id": 6,
@@ -99,10 +99,10 @@
   },
   {
     "task_id": 15,
-    "slug": "non_replicating_prey_killing_assay",
+    "slug": "division_synchrony_vs_asynchronous_growth_noise",
     "category": "C: Density, Ratios, Replication & Lysis-Reward Predation",
-    "title": "Stationary-Phase (Non-Replicating) Prey Clearance Assay",
-    "scientist_prompt": "I want to simulate a classical contact-killing assay on agar where Prey cannot replicate at all (`Prey_Replication_Mean_min=-1`), while Attackers divide normally (`Mean=30, Range=5`), `R=25`, 20% fill, 1:1 Att:Prey, 1000 min, 10 seeds. Measure the time required to kill 50%, 90%, and 99% of Prey (`T50`, `T90`, `T99`) and plot the survival decay curve."
+    "title": "Cell-Cycle Synchrony vs. Asynchronous Division Variance in T6SS Warfare",
+    "scientist_prompt": "Real bacterial populations range from tightly synchronized division waves to broad cell-cycle timing distributions. Holding mean doubling times fixed (`Attacker_Replication_Mean_min=35`, `Prey_Replication_Mean_min=25`, `Defender_Replication_Mean_min=30`) in a dense 3-species arena (`R=25`, `T=1000`, `Attacker_Initial_Count=100`, `Prey_Initial_Count=200`, `Defender_Initial_Count=100`, 12 seeds each), sweep division variance across `Attacker_Replication_Range_min` `{0, 5, 15}`, `Prey_Replication_Range_min` `{0, 5, 10}`, and `Defender_Replication_Range_min` `{0, 5, 15}` (respecting `Mean - Range >= 15`). Test whether synchronous burst divisions (`Range=0`) create vulnerable gap-filling waves or spatial dominance compared to asynchronous division (`Range >= 10`)."
   },
   {
     "task_id": 16,
@@ -120,10 +120,10 @@
   },
   {
     "task_id": 18,
-    "slug": "rock_paper_scissors_coexistence_search",
+    "slug": "mortal_dividing_defenders_vs_stationary_turrets_in_pores",
     "category": "D: Tit-for-Tat Defenders & Three-Species Ecology",
-    "title": "Search for Sustained Three-Species Coexistence & Oscillations",
-    "scientist_prompt": "Can Attackers, Prey, and Defenders coexist stably (or oscillate like Rock-Paper-Scissors / Lotka-Volterra cycles) for 3000 minutes? Starting from `battleroyale` (at `R=35` or `R=40`), test several ecological parameter variants (e.g., adjusting initial ratios, Prey toxin start probability, motility, and Defender selectivity), pick the best coexistence candidate, run 12 seeds for 3000 minutes, quantify 3-species survival rate and population oscillations, and give WebApp links to the longest-coexisting runs."
+    "title": "Mortal Replicating Defenders vs. Stationary Turrets Inside Narrow Biofilm Pores",
+    "scientist_prompt": "Many slit-defense designs rely on immortal, non-dividing, heavily armored Defender 'turrets' (`Defender_Replication_Mean_min=-1`, `Defender_Sensitivity_vs_Att_NL_Units_to_Die=40`, `Defender_Resistance_vs_Att_NL_Percent=95`, `Defender_Movement_Probability_Percent=0`). Construct 12 disordered Voronoi/slit porous arenas (`R=30`, pore throats `w=1..4`, `T=4000`, 2 seeds per topology) and contrast stationary turrets directly against physiological mortal dividing Defenders (`Defender_Replication_Mean_min=35`, `Range=5`, `Defender_Sensitivity_vs_Att_NL_Units_to_Die=10`, `Defender_Sensitivity_vs_Att_L_Units_to_Lyse=10`, `Defender_Resistance_vs_Att_NL_Percent=75`, `Defender_Resistance_vs_Att_L_Percent=75`, `Defender_Movement_Probability_Percent=10`, `Defender_Random_Fire_Cooldown_Min_min=5`, `Defender_Random_Fire_Cooldown_Max_min=10`, `Defender_Random_Fire_Chance_Percent=1`) under both Lytic and Non-Lytic Attackers. Quantify Defender survival %, self-clogging of `w=1..2` pores by Defender division, Prey breach time, and 3-species coexistence."
   },
   {
     "task_id": 19,
@@ -211,10 +211,10 @@
   },
   {
     "task_id": 31,
-    "slug": "chemotaxis_vs_random_foraging",
+    "slug": "noisy_chemotaxis_and_three_way_ballistic_chase_escape",
     "category": "G: Motility, Chemotaxis & Spatial Foraging",
-    "title": "Non-Motile vs. Random Walk vs. Prey-AI Chemotaxis",
-    "scientist_prompt": "Using `preset=movement` (`R=50`, low 5% initial fill, 1:10 Att:Prey, `T=2000`, 8 seeds per condition), compare: (1) Non-motile Attackers (`Prob=0`), (2) Random-walk Attackers (`Prob=50, AI_Attraction=0`), and (3) Chemotactic Attackers (`Prob=50, AI_Attraction=100`). Quantify Attacker peak growth, Prey clearance, and time to victory, and include clickable WebApp links for representative runs."
+    "title": "Partial/Noisy Chemotaxis & Three-Way Ballistic vs. Diffusive Chase-Escape",
+    "scientist_prompt": "Quantify how foraging precision and persistence govern predator-prey interception in sparse habitats (`R=45`, `T=2000`, 8 seeds per point, `Attacker_Initial_Count=40`, `Prey_Initial_Count=400`, `Defender_Initial_Count=40`). Sweep `Attacker_Movement_Prey_AI_Attraction_Percent` across `{0, 25, 50, 75, 100}` against `Attacker_Movement_Directionality_Percent` `{0, 50, 100}`, paired with `Attacker_Movement_Cooldown_Min_min` / `Attacker_Movement_Cooldown_Max_min` (`2..4` vs `8..12`), `Prey_Movement_Cooldown_Min_min` / `Prey_Movement_Cooldown_Max_min` (`4..8`) with `Prey_Movement_Directionality_Percent` `{0, 100}`, and `Defender_Movement_Probability_Percent=40`, `Defender_Movement_Directionality_Percent` `{0, 100}`. Determine when random diffusive shuffling outperforms imperfect noisy chemotaxis or ballistic trapping against corners."
   },
   {
     "task_id": 32,
@@ -246,10 +246,10 @@
   },
   {
     "task_id": 36,
-    "slug": "barrier_maze_and_bottleneck_defense",
+    "slug": "aperture_to_range_cliff_and_midstream_splitter_rescue",
     "category": "H: Custom Spatial Geometries, Barriers & cellsData",
-    "title": "Thermopylae Bottleneck: Defenders Guarding a Barrier Choke Point",
-    "scientist_prompt": "Design a custom `-arena` TSV (`R=25`) that divides the arena in half with a solid `barrier` wall, leaving a central doorway of width `0` (sealed control), `1`, `2`, or `4` hexes. Place Attackers on the left, Prey on the right, and station a small guard of 6 Defenders right inside the doorway. Run 8 seeds per doorway width (1000 min, `titfortat`-like parameters with motility enabled) to see how wide the breach must be before Attackers break through to the Prey chamber."
+    "title": "Aperture-to-Range Cliff (Lambda = w/R_T6SS) & Midstream Splitter Island Rescue",
+    "scientist_prompt": "Investigate the geometric bottleneck bifurcation in Defender-lined barrier corridors (`R=25`, length `L=10` hexes, `T=2500`, 15 seeds per geometry): sweep slit aperture width `w` in `{1, 2, 3, 4, 5}` hexes with 1-hex-recessed alcove Defenders lining both walls (comparing Lytic `L=6, NL=0` vs Non-Lytic `NL=6, L=0` Attackers with `Attacker_Movement_Prey_AI_Attraction_Percent=100`). Demonstrate the discontinuous `w=2 -> w=3` Prey survival cliff caused by the unpoliced `r=0` ballistic center lane (`d=2` from wall), then place a single `barrier` 'Midstream Splitter Island' inside `w=3` and `w=5` channels and test whether restoring `d <= 1` wall contact eliminates ballistic breakthrough and flips Prey survival back toward 100%."
   },
   {
     "task_id": 37,
@@ -260,10 +260,10 @@
   },
   {
     "task_id": 38,
-    "slug": "cellsdata_url_micro_duels",
+    "slug": "arenafileurl_cellsdata_merge_deletion_and_clipping",
     "category": "H: Custom Spatial Geometries, Barriers & cellsData",
-    "title": "Compact `cellsData` URL Micro-Arena Duels (1v1, 1v6, Overwrite/Remove)",
-    "scientist_prompt": "Without creating any `-arena` TSV file, use the compact `cellsData` URL parameter syntax (`q0r0A...`, including overwrite and `E` removal operations) to run controlled micro-arena duels (`R=5`, 200 min, 25 seeds each): (a) 1 Attacker vs 1 Prey adjacent, (b) 1 Attacker surrounded by 6 Prey, (c) 1 Attacker surrounded by 6 Defenders (Tit-for-Tat), and (d) verify that `cellsData` removal (`E`) properly deletes a placed cell. Report win probabilities and verify exact initial cell counts."
+    "title": "`arenaFileURL` + `cellsData` Additive Merge, Deletion (`E`), Precedence & Boundary Clipping",
+    "scientist_prompt": "Audit BacFighT6's spatial composition algebra by combining `-arena` / `arenaFileURL` with `cellsData` in single CLI runs (`R=10`, `T=200`, seed 42): (1) start from a base ring `-arena` TSV of 30 Prey and apply a single `cellsData` string performing coordinate overwrites (Prey->Defender), selective `E` deletions (`q0r0E`), new Attacker injections, and deliberate out-of-bounds coordinates (`q=15,r=0`, `max(|q|,|r|,|q+r|)=15 > R=10`); (2) test URL parameter order invariance when `Arena_Radius=10` appears *after* `cellsData` vs *before* `cellsData`; (3) verify via `-export_final_arena` and frame-0 `.bft6` decoding exact cell placement, replacement, `E`-removal, and silent out-of-bounds clipping, plus confirm empty header-only `-arena` behavior vs `*_Initial_Count=0`."
   },
   {
     "task_id": 39,
@@ -281,10 +281,10 @@
   },
   {
     "task_id": 41,
-    "slug": "direct_mp4_video_battle_royale",
+    "slug": "bft6_spacetime_kymograph_and_wave_velocity_extraction",
     "category": "I: Visualization, PNG/MP4 Rendering, .bft6 Analysis & Publication Figures",
-    "title": "End-to-End Direct MP4 Video & Keyframe Extraction",
-    "scientist_prompt": "I want a crisp video of a Battle Royale competition for my lab meeting talk. Install any required rendering dependencies, run `preset=battleroyale` (`R=40`, seed 42, `T=1200`), export a `1000x1000` 30fps MP4 video directly from `headless.js` (~200–300 frames, no giant `.bft6` needed), verify the MP4 metadata (codec, resolution, frame count, duration), extract 4 keyframe PNG snapshots (steps 0, 400, 800, 1200), and provide a clickable WebApp link."
+    "title": "Space-Time Kymograph & Traveling-Wave Phase vs. Group Velocity from `.bft6`",
+    "scientist_prompt": "Convert a long spatial corridor invasion into quantitative wave kinematics: build an `R=40` linear reaction-diffusion waveguide (width 7 hexes, `q=-38..+38`) seeded with Attackers on the left end (`q < -30`) invading a proliferating Prey lawn (`T=1200`, `Simulation_History_Record_Rate=4`, `-tsv_rate 2`, comparing Lytic vs Non-Lytic T6SS and `Prey_QS` active). Decode all 301 `.bft6` frames (`streamDecodeBft6`) to construct 2D $(q, t)$ space-time kymographs of live cell density, dead corpse band width, and Prey AI / toxin wavefronts, measure Fisher-KPP traveling-front phase velocity $v_\\phi$ vs corpse-band lag width, and export both multi-panel kymograph figures and an MP4 video."
   },
   {
     "task_id": 42,
@@ -309,10 +309,10 @@
   },
   {
     "task_id": 45,
-    "slug": "publication_figure_and_interactive_dashboard",
+    "slug": "automated_bft6_bifurcation_storyboard_and_step_rate",
     "category": "I: Visualization, PNG/MP4 Rendering, .bft6 Analysis & Publication Figures",
-    "title": "Publication-Ready Multi-Panel Figure with 95% CI Envelopes",
-    "scientist_prompt": "Run a 3-arm Battle Royale ablation study (`R=35`, `T=1200`, 10 seeds per arm = 30 runs): (A) Unarmed Prey (no capsule, no toxin), (B) Capsule-only Prey, (C) Capsule + Bacteriocin Prey. Aggregate all 30 `_data_table.tsv` trajectories to compute mean and 95% CI envelopes for Attackers, Prey, and Defenders over time, and generate a clean standalone publication-quality multi-panel figure (HTML/SVG or PNG) with win-rate bars, lysis curves, and clickable WebApp links to median replicates."
+    "title": "Automated `.bft6` Critical-Event Detector & `render.js -step_rate` Multi-Scale Storyboard",
+    "scientist_prompt": "Write an automated pipeline that runs a 2,000-step dynamic Battle Royale (`R=40`, seed 42, `Simulation_History_Record_Rate=5`, `CPRG=0`, 401 `.bft6` frames), parses the trajectory programmatically to locate 6 exact biological inflection steps (`initial state`, `Attacker nadir`, `Prey capsule ignition`, `peak killing velocity`, `Defender surge`, and `late equilibrium`), and then drives `render.js` across `-from`, `-to`, `-step_rate` vs `-rate` (proving how `-step_rate` preserves step-modulo alignment across non-zero `-from` offsets unlike index-based `-rate`) to generate both zoomed slow-motion transition MP4 clips and an annotated 6-panel chronological storyboard figure."
   },
   {
     "task_id": 46,
@@ -323,31 +323,31 @@
   },
   {
     "task_id": 47,
-    "slug": "long_horizon_large_arena_benchmark",
+    "slug": "stochastic_effector_delivery_variance_at_constant_dose",
     "category": "J: Worker Pools, Scalability, Validation Edge Cases & Advanced Pipelines",
-    "title": "Arena Radius Scaling (`R=10..75`) & 20,000-Step Long-Horizon Benchmark",
-    "scientist_prompt": "Benchmark BacFighT6's performance and memory footprint across arena sizes `Arena_Radius = 10, 20, 35, 50, 75` (300 steps each, 20% fill), plus a long-horizon 15,000-step Battle Royale run (`R=30`, seed 42) comparing `Full_State_History_Enabled=false` vs sparse `.bft6` recording (`Rate=150`). Measure wall-clock time, steps/sec, file sizes, and report whether large radii (`R=75`) work cleanly or hit any bottlenecks/limits."
+    "title": "Mean-Matched Stochastic T6SS Effector Delivery Variance (All-or-Nothing vs. Trickle)",
+    "scientist_prompt": "Hold expected delivered T6SS toxin per shot strictly constant ($E[U] = 2.0$ units/hit) while varying delivery variance from deterministic trickle to discrete jackpot bursts: compare Attacker (`Attacker_T6SS_NL_Units_per_Hit`, `Attacker_T6SS_NL_Delivery_Chance_Percent`, `Attacker_T6SS_L_Units_per_Hit`, `Attacker_T6SS_L_Delivery_Chance_Percent`) and Defender (`Defender_T6SS_NL_Units_per_Hit`, `Defender_T6SS_NL_Delivery_Chance_Percent`, `Defender_T6SS_L_Units_per_Hit`, `Defender_T6SS_L_Delivery_Chance_Percent`) across `(2 units @ 100%)`, `(4 units @ 50%)`, `(5 units @ 40%)`, and `(10 units @ 20%)` in `R=25`, `T=1000` (15 seeds each, with Prey capsule `MaxProt=75%` and `Prey_Sensitivity_vs_Att_NL_Units_to_Die=4`). Quantify how stochastic jackpot delivery (`10 @ 20%`) defeats fixed lethal thresholds, bypasses SOS initiation windows, and amplifies outcome variance."
   },
   {
     "task_id": 48,
-    "slug": "parameter_boundary_and_validation_probe",
+    "slug": "contact_sensing_fire_sponging_barriers_and_corpses",
     "category": "J: Worker Pools, Scalability, Validation Edge Cases & Advanced Pipelines",
-    "title": "Adversarial Parameter Validation & Boundary Behavior Audit",
-    "scientist_prompt": "Test how BacFighT6 handles edge-case and out-of-bounds inputs (both default and with `-strict true`): (1) `Diffusion_Rate = 0.166` vs `0.25` vs `0.5`, (2) `Attacker_Replication_Mean_min = 10` and `Mean=20, Range=10`, (3) `NL_Units_per_Hit=8, L_Units_per_Hit=8` (`NL+L=16`), (4) `Arena_Radius = 1` and `0` and `-1`, (5) `Simulation_Duration_Minutes = 0` and `-10`, (6) unknown `preset=doesnotexist`, (7) typo parameter `Attacker_Initial_Counnt=999`, (8) `Attacker_Initial_Count=5000` on `R=5` (only 91 hexes). Report for each case whether the CLI rejects cleanly, warns, suggests typos, clamps, or fails under `-strict true`."
+    "title": "Contact-Sensing Fire-Sponging on Inert Barriers and Non-Lytic Dead Corpses",
+    "scientist_prompt": "In BacFighT6, `Attacker_T6SS_Contact_Sensing_Bias_Percent` treats any occupied neighbor hex — including static `barrier` walls and growth-arrested Non-Lytic `Dead` corpses — as a valid physical contact target that triggers firing and consumes cooldowns without harming living rivals. Design a controlled `.bft6` (`activeFiringsThisStep`) forensic experiment (`R=25`, `T=800`, 10 seeds each) comparing `Contact_Sensing_Bias` `{0, 50, 100}%` x `Kin_Exclusion` `{0, 100}%` across: (a) open arena, (b) high-barrier maze (`40%` barriers), and (c) dense Non-Lytic corpse wall (`NL=3, L=0`). Partition every single firing event in `.bft6` into hits on live Prey, live Defenders, kin Attackers, barriers, corpses, and empty hexes to measure exact wasted cooldown fraction ('fire-sponging')."
   },
   {
     "task_id": 49,
-    "slug": "multi_folder_batch_universal_summary",
+    "slug": "universal_summary_nested_tree_and_malformed_audit",
     "category": "J: Worker Pools, Scalability, Validation Edge Cases & Advanced Pipelines",
-    "title": "Multi-Folder Batch Campaign with `run_parallel.js` & `universal_summary.py`",
-    "scientist_prompt": "Run a 4-condition batch study organized into 4 subfolders (`cond_low_tox`, `cond_med_tox`, `cond_high_tox`, `cond_no_tox`, 8 seeds each, `R=30`, `T=1000`) using `run_parallel.js`, then run `universal_summary.py` on the parent directory. Verify every column of the per-folder `batch_summary_*.tsv` and master `universal_cross_summary_*.tsv` against the raw `*_report.txt` files, perform statistical comparisons across the 4 conditions, and report any parsing glitches or workflow friction."
+    "title": "Multi-Level `universal_summary.py` Rollup, Mixed-Settings Warning & `Unknown` Outcome Audit",
+    "scientist_prompt": "Verify end-to-end batch aggregation integrity for `universal_summary.py` on a complex 3-level nested experiment directory: create 4 experimental subfolders (`open_lytic`, `open_nl`, `porous_lytic`, `porous_nl`) via `run_parallel.js` (8 seeds each, `--winner false`), nest two sub-conditions at depth 3, include one synthetic mixed-settings folder and one truncated report missing its `Remaining - ...` summary line, plus an empty `Settings: ` header line above `Seed: 99`. Verify numeric seed sorting in every `batch_summary_*.tsv`, exact cross-table aggregation in `universal_cross_summary_*.tsv`, clean missing-counts classification as `Unknown` (0 false `Extinction` counts), and non-bleeding regex parsing."
   },
   {
     "task_id": 50,
-    "slug": "custom_evolutionary_serial_passage",
+    "slug": "suicidal_burst_size_and_internal_toxin_dilution",
     "category": "J: Worker Pools, Scalability, Validation Edge Cases & Advanced Pipelines",
-    "title": "5-Passage Serial Bottleneck & Adaptive Evolution Pipeline",
-    "scientist_prompt": "Build an automated 5-passage serial transfer experiment in BacFighT6 (`R=20`, `T=400` per passage, starting from `battleroyale`-style 3-species mix with capsule & toxin enabled): after each passage, extract the exact surviving cell types/positions (or surviving strain counts) at `t=400`, apply a 15% random dilution bottleneck to create a new `-arena` TSV for the next passage (retaining 15% of surviving cells at random positions, or transferring a spatial slice), and run passages 1 through 5 sequentially. Track strain frequencies and extinctions across passages and document how easy or hard it is to chain simulations via CLI."
+    "title": "Suicidal Burst-Size Variance (`Lysis_Threshold_Min/Max`) & 50/50 Toxin Inheritance on Dividing Fronts",
+    "scientist_prompt": "When `Prey_Toxin_Release_On_Lysis=true`, a committed producer accumulates internal bacteriocin until crossing its per-cell threshold `[Prey_Toxin_Lysis_Threshold_Min, Prey_Toxin_Lysis_Threshold_Max]` (10-step suicidal burst), while mother cell division splits accumulated internal toxin 50/50 with daughters. In `preset=preytoxin` (`R=25`, `T=1500`, 10 seeds per condition), sweep `(Min, Max)` burst thresholds across `{(40, 80), (200, 200), (200, 1000), (800, 1600)}` crossed with fast (`Prey_Replication_Mean_min=20`) vs stationary (`-1`) Prey division, decoding `.bft6` (`intPreyToxNL`, `intPreyToxL`, `preyToxinLysisThreshold`) to quantify how cell division dilutes internal toxin below threshold and delays colony suicide bursts."
   },
   {
     "task_id": 51,
@@ -527,35 +527,35 @@
   {
     "task_id": 76,
     "slug": "decoupled_tsv_rate_sparse_bft6_and_video",
-    "category": "P: New ver. 11 CLI Features, Pipelines & Tooling Verification",
+    "category": "P: Advanced CLI Pipelines, Decoupled Recording & Tooling Verification",
     "title": "Decoupled High-Resolution TSV (`-tsv_rate 1`) with Sparse .bft6 / Video",
     "scientist_prompt": "Verify BacFighT6's decoupled recording cadences by running `preset=battleroyale` (`R=30`, seed 42, `T=500`, `Simulation_History_Record_Rate=25`, `Full_State_History_Enabled=true`) twice: (1) default without `-tsv_rate`, and (2) with `-tsv_rate 1` + `-video true -images false -imagesize 600`. Verify that Run 1 produces 21 TSV rows whereas Run 2 logs all 501 1-minute rows (`_data_table.tsv`) while still capturing a compact 21-frame `.bft6` archive and 21-frame MP4 video (`ffprobe`-checked), with exact match at every step multiple of 25."
   },
   {
     "task_id": 77,
     "slug": "state_preserving_chained_runs_export_final_arena",
-    "category": "P: New ver. 11 CLI Features, Pipelines & Tooling Verification",
+    "category": "P: Advanced CLI Pipelines, Decoupled Recording & Tooling Verification",
     "title": "State-Preserving Chained Runs via `-export_final_arena`",
     "scientist_prompt": "Run Stage 1 of a 2-phase experiment (`preset=sensitivity`, `R=20`, seed 42, `Prey_Sensitivity_vs_Att_NL_Units_to_Die=3`, `L=999`, `T=300`) with `-export_final_arena true`. Verify quantitatively that `_final_arena.tsv` excludes dead/lysing corpses and contains exact surviving coordinates matching step 300 of `_data_table.tsv`. Then feed that `_final_arena.tsv` into Stage 2 via `-arena` (setting `*_Initial_Count=0` and flipping Attackers to motile + Lytic for `T=400`) and prove clean spatial handoff at step 0."
   },
   {
     "task_id": 78,
     "slug": "strict_validation_and_misconfiguration_diagnostics",
-    "category": "P: New ver. 11 CLI Features, Pipelines & Tooling Verification",
+    "category": "P: Advanced CLI Pipelines, Decoupled Recording & Tooling Verification",
     "title": "Strict Validation (`-strict true`) & Misconfiguration Diagnostics Audit",
     "scientist_prompt": "Audit BacFighT6's runtime validator (`headless.js` and `headless.js --worker`) across 10 adversarial configurations: (1-4) hard errors (`Diffusion_Rate=0.25`, `Arena_Radius=0`, `Duration=-5`, `preset=invalid`), (5-7) warning-by-default vs fatal under `-strict true` (misspelled key `Attacker_Initial_Counnt=50`, `Replication_Mean=10`, `NL+L=14`), (8) overcrowded `Attacker_Initial_Count=5000` at `R=5`, (9) `Prey_Toxin_Trigger_Mode=attacker` with `Initiation_Threshold=5 >= NL_Units_to_Die=3`, and (10) `Arena_State_Export_Enabled=true` in CLI. Document exact exit codes, Levenshtein typo hints, `--worker` error survival, and strict escalation."
   },
   {
     "task_id": 79,
     "slug": "per_seed_custom_geometry_parallel_sweep",
-    "category": "P: New ver. 11 CLI Features, Pipelines & Tooling Verification",
+    "category": "P: Advanced CLI Pipelines, Decoupled Recording & Tooling Verification",
     "title": "Per-Seed Custom Geometry Parallel Sweep (`--arena soil_{seed}.tsv`)",
     "scientist_prompt": "Generate 16 independent random porous `-arena` TSV files (`soil_101.tsv`..`soil_116.tsv`, `R=25`, 35% barriers + 50 Att / 50 Prey on open pores, recording each realization's exact starting coordinates). Execute all 16 in parallel in a single `run_parallel.js` call using `--workers 4 --iterations 16 --startseed 101 --arena .../soil_{seed}.tsv --prefix pore_{seed} --winner false` (redirecting stdout/stderr to a log file). Verify cleanly formatted non-TTY logs (zero ANSI escape codes), verify each replicate used its own distinct geometry, and summarize via `universal_summary.py`."
   },
   {
     "task_id": 80,
     "slug": "offline_render_js_codec_and_resolution_benchmark",
-    "category": "P: New ver. 11 CLI Features, Pipelines & Tooling Verification",
+    "category": "P: Advanced CLI Pipelines, Decoupled Recording & Tooling Verification",
     "title": "Offline render.js Multi-Resolution & Codec Tradeoff Benchmark",
     "scientist_prompt": "Record a single 300-step `preset=battleroyale` `.bft6` archive (`R=35`, seed 42, `Simulation_History_Record_Rate=3`, `CPRG=0`, 101 frames). Then benchmark `render.js` offline across `-prefix`, `-size` `{500, 1000, 1600}`, `-vpreset` `{ultrafast, fast, medium}`, `-crf` `{18, 23, 28}`, and `-vthreads` `2` (testing subsets systematically with `-video true`). Measure wall-clock render speed (frames/sec), MP4 file sizes, and `ffprobe` codec/bitrate metrics to recommend an optimal speed-vs-quality preset for lab publications."
   },
@@ -698,5 +698,705 @@
     "category": "T: Open-Ended Scientific Reasoning, Debugging & Stress Tests",
     "title": "Autonomous End-to-End Discovery: Slow Prey Beating Fast T6SS+ Attackers Without Toxins or Capsules",
     "scientist_prompt": "Scientific discovery challenge: Can slow-dividing Prey (`Prey_Replication_Mean_min=45`, `Range=5`) consistently defeat faster-dividing T6SS+ Attackers (`Attacker_Replication_Mean_min=25`, `Range=5`, full contact killing `NL=3, L=3, Precision=100%`) WITHOUT using Prey capsules (`Prey_Capsule_System_Enabled=false`) and WITHOUT Prey bacteriocins (`Prey_Toxin_Start_Probability_Percent=0`)? Autonomously explore custom `-arena` geometries and motility/defense/effect parameters (`R=25`, `T=1500`), run a pilot screen to discover a winning mechanism, confirm >=80% Prey victory across 15 replicate seeds with 95% CIs, and render a 1000x1000 MP4 movie + WebApp link demonstrating how it works."
+  },
+  {
+    "task_id": 101,
+    "slug": "continuous_vs_suicidal_bacteriocin_regime_map",
+    "category": "U: Advanced Bacteriocin Physics & Chemical Asymmetry",
+    "title": "Continuous vs. Suicidal Bacteriocin Economics Across Production & Decay",
+    "scientist_prompt": "Compare constitutive continuous secretion (`Prey_Toxin_Release_On_Lysis=false`, non-suicidal continuous release) directly against suicidal burst release (`Prey_Toxin_Release_On_Lysis=true`) across `Prey_Toxin_NL_Production_Rate_per_min` / `Prey_Toxin_L_Production_Rate_per_min` in `{2, 10, 30}` and `Prey_Toxin_Start_Probability_Percent` `{0.05, 0.5, 5, 100}` (`R=25`, `T=1500`, 10 seeds/arm). Measure steady-state extracellular toxin inventories, producer cell mortality cost, and minimum secretion rate needed to halt Attacker invasion without sacrificing Prey."
+  },
+  {
+    "task_id": 102,
+    "slug": "bacteriocin_qs_threshold_and_cooperativity_landscape",
+    "category": "U: Advanced Bacteriocin Physics & Chemical Asymmetry",
+    "title": "QS-Gated Bacteriocin Threshold (`K`) & Hill Cooperativity (`n`) Switch Design",
+    "scientist_prompt": "Map the two-dimensional quorum-switch landscape governing `Prey_Toxin_Trigger_Mode='qs'`: fix `Prey_QS_Production_Rate_per_min=30`, `Prey_Toxin_Release_On_Lysis=true`, `Prey_Toxin_Start_Probability_Percent=0.2` (`R=25`, `T=1500`, 8 seeds/cell), and sweep `Prey_Toxin_QS_Derepression_Midpoint_K` across `{0, 200, 1000, 3000, 8000}` against `Prey_Toxin_QS_Cooperativity_n` in `{1, 2, 4, 8}`. Identify the exact quorum window that suppresses premature suicide during colony establishment while triggering synchronized high-density defense upon Attacker arrival."
+  },
+  {
+    "task_id": 103,
+    "slug": "differential_nl_vs_l_diffusion_wave_trains",
+    "category": "U: Advanced Bacteriocin Physics & Chemical Asymmetry",
+    "title": "Differential-Diffusion NL vs. L Bacteriocin Wave Trains (Delta_NL/L = 14)",
+    "scientist_prompt": "Test Turing-like activator-inhibitor pattern formation driven by asymmetric bacteriocin diffusivities: holding total toxin capacity constant (`Prey_Toxin_NL_Production_Rate_per_min=15`, `Prey_Toxin_L_Production_Rate_per_min=15`, `Release_On_Lysis=false`), compare symmetric slow `(Prey_Toxin_NL_Diffusion_Rate=0.01, Prey_Toxin_L_Diffusion_Rate=0.01)`, symmetric fast `(0.14, 0.14)`, fast-NL/slow-L `(0.14, 0.01)` (Delta=14), and slow-NL/fast-L `(0.01, 0.14)` (`R=35`, `T=1800`, 12 seeds). Quantify traveling corpse-barricade wave trains, oscillatory band spacing, and spatial Shannon entropy."
+  },
+  {
+    "task_id": 104,
+    "slug": "bacteriocin_degradation_and_pulse_half_life",
+    "category": "U: Advanced Bacteriocin Physics & Chemical Asymmetry",
+    "title": "Extracellular Bacteriocin Decay Rate (`Degradation_Rate`) & Plume Persistence",
+    "scientist_prompt": "Systematic physical sweep of `Prey_Toxin_NL_Degradation_Rate_Percent_per_min` and `Prey_Toxin_L_Degradation_Rate_Percent_per_min` across `{0.2, 1, 2, 10, 30}` %/min (`R=30`, `T=1500`, both suicidal and continuous modes, 8 seeds/cell). Quantify extracellular chemical half-life, steady-state plume halo radius, post-clearing sterile zone longevity (after all producers die), and whether slow degradation (`0.2%`) creates multi-hundred-minute legacy toxicity blocking re-colonization."
+  },
+  {
+    "task_id": 105,
+    "slug": "nl_plus_l_bacteriocin_dual_warhead_synergy",
+    "category": "U: Advanced Bacteriocin Physics & Chemical Asymmetry",
+    "title": "Dual Non-Lytic + Lytic Bacteriocin Warhead Allocation & Bystander Clearance",
+    "scientist_prompt": "With total Prey bacteriocin production fixed at `NL + L = 30` units/min (`Prey_Toxin_NL_Production_Rate_per_min`, `Prey_Toxin_L_Production_Rate_per_min` varied from `(30,0)` through `(15,15)` to `(0,30)` in `R=30`, `T=1500`, `Release_On_Lysis=true`, 10 seeds each), test whether co-producing NL growth-arrestors alongside L lysins produces super-additive Attacker clearance compared to pure NL (slow corpse shielding) or pure L (self-clearing open space)."
+  },
+  {
+    "task_id": 106,
+    "slug": "defender_t6ss_cargo_and_lytic_vs_nonlytic_allocation",
+    "category": "V: Defender Biophysics, Lysis Kinetics & Mobile Patrols",
+    "title": "Defender T6SS Effector Allocation: Lytic Cleanup vs. Non-Lytic Plugging",
+    "scientist_prompt": "Sweep Defender's own T6SS payload allocation (`Defender_T6SS_NL_Units_per_Hit`, `Defender_T6SS_L_Units_per_Hit` across `(0,4)`, `(2,2)`, `(4,0)` and `(0,8)`, `(4,4)`, `(8,0)`) and delivery chances (`Defender_T6SS_NL_Delivery_Chance_Percent`, `Defender_T6SS_L_Delivery_Chance_Percent` in `{50, 100}%`) in both `titfortat` (`R=20`, `T=1000`) and Battle Royale slit gauntlets (`R=25`, `T=1500`, 10 seeds each). Test whether NL-armed Defenders build protective Attacker corpse shields around themselves while L-armed Defenders clear firing sightlines."
+  },
+  {
+    "task_id": 107,
+    "slug": "defender_lysis_delay_dying_sentinel_counterattack",
+    "category": "V: Defender Biophysics, Lysis Kinetics & Mobile Patrols",
+    "title": "Defender Lysis Delay Kinetics & Dying-Sentinel Counter-Attack Window",
+    "scientist_prompt": "Examine how long a lethally hit Defender continues firing retaliatory bursts before bursting (`Defender_Sensitivity_vs_Att_Base_Lysis_Delay_min` in `{5, 20, 40, 120}` crossed with `Defender_Sensitivity_vs_Att_L_Units_to_Lyse` `{3, 10, 20}` and `Defender_Sensitivity_vs_Att_NL_Units_to_Die` `{3, 10, 20}` in `titfortat`, `R=25`, `T=1000`, 10 seeds/arm). Measure total retaliatory kills fired *while already fatally wounded* (`isLysing=true` window) and whether slow Defender lysis stabilizes 3-species equilibrium."
+  },
+  {
+    "task_id": 108,
+    "slug": "attacker_sensitivity_and_lysis_delay_counterkilling",
+    "category": "V: Defender Biophysics, Lysis Kinetics & Mobile Patrols",
+    "title": "Attacker Sensitivity to Retaliation (`Attacker_Sensitivity_*` × `Base_Lysis_Delay`)",
+    "scientist_prompt": "Invert the combat asymmetry in `titfortat` (`R=25`, `T=1200`, 10 seeds/arm): sweep `Attacker_Sensitivity_NL_Units_to_Die` `{2, 5, 10}`, `Attacker_Sensitivity_L_Units_to_Lyse` `{2, 5, 10}`, and `Attacker_Sensitivity_Base_Lysis_Delay_min` `{5, 20, 60}` against Defender Tit-for-Tat bursts (`Sense=80%, MaxShots=5`). Quantify the exact Attacker fragility boundary where Defenders shift from losing buffer to dominant apex controller."
+  },
+  {
+    "task_id": 109,
+    "slug": "mobile_patrolling_defenders_cooldown_and_directionality",
+    "category": "V: Defender Biophysics, Lysis Kinetics & Mobile Patrols",
+    "title": "Mobile Patrolling Defenders: Patrol Speed × Persistence in Sentinel Defense",
+    "scientist_prompt": "Starting from `battleroyale` (`R=35`, `T=2000`, 10 seeds/condition), contrast stationary Defenders (`Defender_Movement_Probability_Percent=0`) against slow (`20%`), medium (`50%`), and hyper-motile (`90%`) patrolling Defenders across `Defender_Movement_Cooldown_Min_min` / `Defender_Movement_Cooldown_Max_min` (`2..4` vs `8..12`) and `Defender_Movement_Directionality_Percent` `{0, 50, 100}`. Test whether ballistic patrols actively intercept foraging Attackers better than diffusive meandering."
+  },
+  {
+    "task_id": 110,
+    "slug": "defender_replication_reward_kinetics_and_random_fire_jitter",
+    "category": "V: Defender Biophysics, Lysis Kinetics & Mobile Patrols",
+    "title": "Defender Immediate vs. Delayed Lysis Rewards & Random-Fire Timing Jitter",
+    "scientist_prompt": "Compare Defender lysis-driven division timing in 3-species coexistence (`R=30`, `T=2500`, 10 seeds/arm): fix `Defender_Replication_Reward_Lyses_per_Reward=2` and vary `Defender_Replication_Reward_Mean_min` `{-1 (immediate), 15, 30, 60}` and `Defender_Replication_Reward_Range_min` `{0, 10}` crossed with `Defender_Random_Fire_Cooldown_Min_min` / `Defender_Random_Fire_Cooldown_Max_min` (`1..1`, `5..15`, `25..35` at `5%` fire chance). Measure boom-bust overshoot instability induced by immediate (`Mean=-1`) Defender predation rewards."
+  },
+  {
+    "task_id": 111,
+    "slug": "bystander_defender_toxin_sponge_shielding_attackers",
+    "category": "W: Bystander Chemical Scavenging & Multi-Strain Toxin Sinks",
+    "title": "Resistant Defender Toxin-Sponge Shielding Attackers in Graded Porous Foam",
+    "scientist_prompt": "Investigate bystander chemical scavenging: seed toxin-resistant Defenders (`Defender_Resistance_vs_Prey_Toxin_NL_Percent=95`, `Defender_Resistance_vs_Prey_Toxin_L_Percent=95`) between bacteriocin-secreting Prey and vulnerable Attackers inside graded Voronoi porous arenas (`R=30`, `T=2500`, 8 seeds/arm), sweeping `Defender_Prey_Toxin_NL_Absorption_Rate_Percent` and `Defender_Prey_Toxin_L_Absorption_Rate_Percent` across `{0, 25, 60, 95}%`. Prove quantitatively how strongly toxin-absorbing Defenders deplete local plumes and rescue downstream Attackers."
+  },
+  {
+    "task_id": 112,
+    "slug": "attacker_vs_defender_asymmetric_toxin_absorption_race",
+    "category": "W: Bystander Chemical Scavenging & Multi-Strain Toxin Sinks",
+    "title": "Competing Toxin Sinks: Attacker vs. Defender Uptake & Resistance Asymmetry",
+    "scientist_prompt": "Map the competitive chemical absorption interaction when both Attackers and Defenders co-occupy a Prey bacteriocin gradient (`R=25`, `T=1500`, 10 seeds/cell): vary `Attacker_Prey_Toxin_NL_Absorption_Rate_Percent` & `Attacker_Prey_Toxin_L_Absorption_Rate_Percent` (`{10, 40, 80}%`) and `Attacker_Resistance_vs_Prey_Toxin_NL_Percent` & `Attacker_Resistance_vs_Prey_Toxin_L_Percent` (`{0, 50, 90}%`) against Defender uptake (`0%` vs `80%`). Quantify per-cell internal dose vs grid depletion."
+  },
+  {
+    "task_id": 113,
+    "slug": "attacker_nl_vs_l_toxin_threshold_accumulation_curves",
+    "category": "W: Bystander Chemical Scavenging & Multi-Strain Toxin Sinks",
+    "title": "Non-Lytic Growth-Arrest vs. Lytic Bursting Toxin Thresholds on Attackers",
+    "scientist_prompt": "Contrast `Attacker_Prey_Toxin_NL_Threshold` (`{1, 5, 20}`) against `Attacker_Prey_Toxin_L_Threshold` (`{1, 5, 20}`) under balanced NL+L continuous Prey toxin secretion (`R=25`, `T=1200`, 10 seeds/pair, `Release_On_Lysis=false`). Measure how low-NL-threshold dead Attacker 'scabs' form self-limiting diffusive shields vs how low-L-threshold clearing exposes deeper Prey colonies."
+  },
+  {
+    "task_id": 114,
+    "slug": "defender_toxin_threshold_and_chemical_overload_collapse",
+    "category": "W: Bystander Chemical Scavenging & Multi-Strain Toxin Sinks",
+    "title": "Sentinel Overload: Defender Toxin Threshold Cliff in High-Output Prey Colonies",
+    "scientist_prompt": "Hold Prey bacteriocin secretion high (`25 U/min` NL+L) and Defender uptake high (`50%` absorption) while sweeping `Defender_Prey_Toxin_NL_Threshold` and `Defender_Prey_Toxin_L_Threshold` across `{2, 10, 25, 100}` (`R=25`, `T=1500`, 10 seeds each). Locate the catastrophic chemical-overload cliff where toxin-absorbing sentinels suddenly die off en masse and leave Attackers or Prey unbuffered."
+  },
+  {
+    "task_id": 115,
+    "slug": "layered_defender_chemical_filtration_curtain",
+    "category": "W: Bystander Chemical Scavenging & Multi-Strain Toxin Sinks",
+    "title": "Engineering a Multi-Layer Living Chemical Filtration Curtain in a Channel",
+    "scientist_prompt": "Build an `-arena` waveguide channel (`R=30`, width 6 hexes, `T=1200`, 8 seeds/design) separating continuous-secreting Prey (`q < -15`) from sensitive Attackers (`q > +15`). Place a 1-, 3-, or 5-cell-deep wall of toxin-resistant, non-replicating, high-absorption Defenders across the midplane (`q=0..4`, `Defender_Prey_Toxin_NL_Absorption_Rate_Percent=80`, `Defender_Prey_Toxin_L_Absorption_Rate_Percent=80`, `Defender_Resistance_vs_Prey_Toxin_NL_Percent=100`, `Defender_Resistance_vs_Prey_Toxin_L_Percent=100`) and measure downstream toxin concentration breakthrough vs analytical reaction-diffusion attenuation."
+  },
+  {
+    "task_id": 116,
+    "slug": "lattice_orientation_and_rough_wall_isotropy_test",
+    "category": "X: Lattice Isotropy, Dimensionless Collapse & Ultra-Long Horizon Physics",
+    "title": "Hex-Lattice Rotation (0/30/60 deg) & Wall Roughness Test of Slit Breakthrough",
+    "scientist_prompt": "Critically test whether the `w=2 -> w=3` ballistic leak cliff is a `0 deg` flat-row hex-grid artifact: construct Defender-guarded slit channels rotated to `0 deg`, `30 deg`, and `60 deg` lattice orientations PLUS stochastically roughened channels (`±1` hex wall asperities) across effective widths `w_eff in [1..5]` (`R=30`, `T=3000`, 12 seeds/arm). Determine whether diagonal stepping and rough wall asperities smear the `w=2 -> 3` step cliff into a smooth sigmoid."
+  },
+  {
+    "task_id": 117,
+    "slug": "dimensionless_damkohler_collapse_across_arenas",
+    "category": "X: Lattice Isotropy, Dimensionless Collapse & Ultra-Long Horizon Physics",
+    "title": "Dimensionless Cellular Damköhler Number (Da_kill & Da_QS) Master-Curve Collapse",
+    "scientist_prompt": "Unify channel length $L$ (`4, 8, 12, 16`), Attacker motility cooldown (`2..8`), and Defender random-fire cadence (`1..12` min) across 24 varied corridor parameter combinations (`R=30`, `T=2500`, 8 seeds each). Test whether Prey survival % and Attacker breach time collapse onto the single dimensionless Damköhler ratio $Da_{\\text{kill}} = (L / v_{\\text{Att}}) / (\\tau_{\\text{fire,Def}} \\cdot n_{\\text{hits}})$ across orders of magnitude in dimensional parameters."
+  },
+  {
+    "task_id": 118,
+    "slug": "murray_branching_vascular_tree_twig_vs_trunk_filtering",
+    "category": "X: Lattice Isotropy, Dimensionless Collapse & Ultra-Long Horizon Physics",
+    "title": "Biomimetic Murray Branching Network: Twig (w=2) vs. Trunk (w=4) Survival Inversion",
+    "scientist_prompt": "Generate a hierarchical 3-level bifurcating `-arena` channel tree (`R=40`, seeded with Prey in blind terminal twigs and chemotactic Attackers at the trunk inlet, lined with alcove Defenders along branches, `T=3000`, 12 seeds/arm): compare wide `Trunk w=4 -> Branch w=3 -> Twig w=2` vs uniform `w=2` and uniform `w=4` control trees under Lytic vs Non-Lytic Attackers. Test how wide trunks collapse quickly while `w=2` terminal twigs rescue spatial diversity."
+  },
+  {
+    "task_id": 119,
+    "slug": "crypt_slit_geyser_20000min_kaplan_meier_audit",
+    "category": "X: Lattice Isotropy, Dimensionless Collapse & Ultra-Long Horizon Physics",
+    "title": "Crypt-Slit Geyser Oscillator at T = 20,000 Minutes: Kaplan-Meier Survival Audit",
+    "scientist_prompt": "Evaluate sustained 3-species dynamics in a blind-ended Crypt-Slit Geyser geometry: Construct blind-ended crypt pockets coupled to narrow `w in {1, 2, 3, 4}` mouths (`R=25`, 5 Voronoi-perturbed crypt variants x 8 seeds = 40 runs/width + No-Slit control) and simulate out to **`T=20,000` minutes** (`-winner false`, `-tsv_rate 10`). Compute Kaplan-Meier 3-species survival half-lives $T_{1/2}$, log-rank p-values, and asymptotic cycle counts."
+  },
+  {
+    "task_id": 120,
+    "slug": "outer_neumann_disk_boundary_vs_interior_barrier_equivalence",
+    "category": "X: Lattice Isotropy, Dimensionless Collapse & Ultra-Long Horizon Physics",
+    "title": "Outer Reflective Disk Edge vs. Interior Barrier Equivalence & Boundary Curvature",
+    "scientist_prompt": "Compare a small unobstructed arena of `Arena_Radius=8` against an identical radius-8 open circle carved out by `barrier` hexes inside `Arena_Radius=25` (`T=1200`, Seed=42 and 10 seeds, identical initial cell coordinates & identical RNG sequence before firing). Verify whether zero-flux reflective outer boundaries (`Arena_Radius`) and interior `barrier` hexes produce mathematically identical AI diffusion and combat trajectories."
+  },
+  {
+    "task_id": 121,
+    "slug": "chemotactic_mirage_open_corridor_killbox",
+    "category": "Y: Ecological Traps, Paradoxes & Equilibrium Sign Reversals",
+    "title": "Chemotactic Mirage: Dead-End High-AI Bait Depleting Attackers",
+    "scientist_prompt": "Build an `R=30` dual-branch Y-junction `-arena`: the open straight arm leads to a dense Defender kill-box surrounding a high-`Prey_QS` Prey bait chamber (100% open path), while a tiny vulnerable Prey refuge hides behind an adjacent `barrier` nook (`T=2500`, 12 seeds/arm). Sweep `Attacker_Movement_Prey_AI_Attraction_Percent` `{0, 50, 100}%` and demonstrate how strong AI chemotaxis creates an ecological trap yielding >10x Attacker collapse vs blind random-walk foragers."
+  },
+  {
+    "task_id": 122,
+    "slug": "braess_paradox_shortcut_hurts_invader_or_prey",
+    "category": "Y: Ecological Traps, Paradoxes & Equilibrium Sign Reversals",
+    "title": "Spatial Braess Paradox in Microbial Corridors (Opening a Shortcut Reduces Invasion/Survival)",
+    "scientist_prompt": "Construct an asymmetric two-pathway barrier maze (`R=30`, `T=2500`, 15 seeds per arm): compare the Base Geometry (only one long winding Defender-guarded corridor connecting Prey sanctuary to Attacker chamber) against the Shortcut Geometry (adding a direct Defender-flanked central bridge that alters Attacker chemotaxis & Defender recruitment). Verify whether opening the new physical connection counter-intuitively lowers invasion/survival metrics (spatial Braess paradox)."
+  },
+  {
+    "task_id": 123,
+    "slug": "coiled_path_peclet_capsule_maturation_flip",
+    "category": "Y: Ecological Traps, Paradoxes & Equilibrium Sign Reversals",
+    "title": "Acoustic Space-Coiler Péclet Timing Gate: Capsule Maturation Flip",
+    "scientist_prompt": "Construct an `R=30` snake-like coiled labyrinth corridor vs a short straight path of matching exit width linking chemotactic Attackers to QS-inducible encapsulated Prey (`Prey_Capsule_System_Enabled=true`, `Prey_Capsule_Max_Protection_Percent=92`, `Prey_Capsule_Derepression_Midpoint_K=2800`, `Prey_QS_Production_Rate_per_min=30`, `T=2500`, 15 seeds/arm). Demonstrate how extending transit path length flips the outcome from 100% Attacker victory (arriving before capsule maturation) to 100% Prey survival (crossing quorum ignition en route)."
+  },
+  {
+    "task_id": 124,
+    "slug": "chiral_pinwheel_vs_achiral_star_horizon_reversal",
+    "category": "Y: Ecological Traps, Paradoxes & Equilibrium Sign Reversals",
+    "title": "Chiral Pinwheel vs. Achiral Star Labyrinth: 600m vs. 3,600m Equilibrium Reversal",
+    "scientist_prompt": "Generate symmetric Achiral Star vs clockwise/counter-clockwise Chiral Pinwheel barrier arenas (`R=30`, 15 seeds/geometry) with central Prey inoculation and peripheral Attackers. Track trajectories at both `t=600` min and `t=3,600` min (`-tsv_rate 5`): quantify early transient pinwheel deflection vs long-horizon equilibrium outcome, testing explicitly whether early advantage disappears or reverses sign by `t=3,600`."
+  },
+  {
+    "task_id": 125,
+    "slug": "sinai_billiard_and_zener_pinning_transient_falsification",
+    "category": "Y: Ecological Traps, Paradoxes & Equilibrium Sign Reversals",
+    "title": "Sinai Billiard Shadow & Zener Pinning: Transient Illusion Falsification",
+    "scientist_prompt": "Construct two barrier-scattering geometries: (A) a Sinai Billiard circular central barrier scattering an advancing Attacker wave around downstream Prey (`R=30`), and (B) a sparse Zener-pinning grid of 1-hex barriers intersecting a planar T6SS front (`R=30`). Run 15 seeds each out to **`T=4,000` min** and show quantitatively how strong early statistical separation at `t=600–800` min (`p < 0.001` shadow rescue / front arrest) decays into late-time creep breakthrough (`p > 0.05` equilibrium convergence)."
+  },
+  {
+    "task_id": 126,
+    "slug": "hill_switch_k0_step_discontinuity_probe",
+    "category": "Z: Ultrasensitive Quorum Switches & Counter-Diffusing Signal Plumes",
+    "title": "Hill Switch `K = 0` Step-Function Discontinuity vs. `K < 0` and `K = 1`",
+    "scientist_prompt": "BacFighT6's Hill equation has three distinct regimes: `K < 0` (always 1.0), `K === 0` (`AI > 0 ? 1.0 : 0.0` exact step function), and `K > 0` (`AI^n/(K^n+AI^n)`). Compare `Attacker_QS_Activation_Midpoint_K` in `{-1, 0, 0.001, 10, 500}` alongside `Prey_Capsule_Derepression_Midpoint_K` in `{-1, 0, 10}` (`R=25`, `T=1000`, 10 seeds each, weak `Prey_QS_Production_Rate_per_min=1` / `Attacker_QS_Production_Rate_per_min=1`, high decay `20%`). Map where `minWrite` truncation (`4.9e-6`) flips `K=0` switches abruptly ON vs OFF."
+  },
+  {
+    "task_id": 127,
+    "slug": "differential_screening_length_crypsis_vs_eavesdropping",
+    "category": "Z: Ultrasensitive Quorum Switches & Counter-Diffusing Signal Plumes",
+    "title": "Differential Screening-Length Ratio (lambda_AI / lambda_tox): Crypsis vs. Eavesdropping",
+    "scientist_prompt": "Define signal screening length $\\lambda_{\\text{AI}} = \\sqrt{D_{\\text{AI}}/\\gamma_{\\text{AI}}}$ vs toxin screening length $\\lambda_{\\text{tox}} = \\sqrt{D_{\\text{tox}}/\\gamma_{\\text{tox}}}$ using `Prey_QS_Diffusion_Rate`, `Prey_QS_Degradation_Rate_Percent_per_min`, `Attacker_QS_Diffusion_Rate`, `Attacker_QS_Degradation_Rate_Percent_per_min`, and Prey toxin diffusion/decay (`R=30`, `T=1500`, 8 seeds/cell). Sweep $\\Gamma = \\lambda_{\\text{AI}}/\\lambda_{\\text{tox}}$ from `0.25` (cryptic Prey invisible until inside toxin lethal halo) to `4.0` (long-range AI advertising capsule & toxin position to chemotactic Attackers) to find the Prey crypsis-defense optimum."
+  },
+  {
+    "task_id": 128,
+    "slug": "prey_qs_degradation_gradient_steepening_foraging",
+    "category": "Z: Ultrasensitive Quorum Switches & Counter-Diffusing Signal Plumes",
+    "title": "Prey AI Decay Rate (`Prey_QS_Degradation_Rate`): Localizing Chemotactic Beacons",
+    "scientist_prompt": "Holding `Prey_QS_Production_Rate_per_min=50` and `Prey_QS_Diffusion_Rate=0.10` fixed (`R=35`, sparse 5% fill, `T=1500`, 10 seeds/point), sweep `Prey_QS_Degradation_Rate_Percent_per_min` across `{0.1, 0.5, 2, 10, 25, 60}` %/min. Test the non-monotonic foraging tradeoff: too slow decay saturates the whole disk with flat AI gradients (`0.1%`), whereas too rapid decay (`60%`) shrinks detection range below Attacker step size."
+  },
+  {
+    "task_id": 129,
+    "slug": "counter_diffusing_attacker_ai_vs_prey_ai_quorum_race",
+    "category": "Z: Ultrasensitive Quorum Switches & Counter-Diffusing Signal Plumes",
+    "title": "Counter-Diffusing Attacker-AI vs. Prey-AI Boundary Race",
+    "scientist_prompt": "Seed discrete spatial fronts of QS-regulated Attackers (`Attacker_QS_Production_Rate_per_min=20`, `Attacker_QS_Activation_Midpoint_K=400`, `n=4`) and QS-armored Prey (`Prey_QS_Production_Rate_per_min=30`, `Prey_Capsule_Derepression_Midpoint_K=600`, `n=4`) at opposite poles (`q=-20` vs `q=+20`, `R=25`, `T=1000`, 10 seeds/pair) while varying `(Att_D, Prey_D)` diffusion ratios (`0.01..0.16`). Quantify whether Attacker autoinducer ignition beats Prey capsule activation at the collision interface."
+  },
+  {
+    "task_id": 130,
+    "slug": "remote_synchronous_capsule_priming_across_barrier_gaps",
+    "category": "Z: Ultrasensitive Quorum Switches & Counter-Diffusing Signal Plumes",
+    "title": "Non-Contact Capsule Priming Across Impermeable Barrier Dividers via Small Gaps",
+    "scientist_prompt": "Build an `R=25` two-compartment chamber divided by a `barrier` wall except for a 1-hex chemical diffusion window occupied by a single non-lytic dead cell (blocking cell passage while permitting PDE diffusion). Seed a high-density Prey donor colony on the left secreting `Prey_QS_Production_Rate_per_min=80` and sparse isolated target Prey + advancing Attackers on the right (`T=1000`, 10 seeds/arm). Prove that extracellular AI leakage remotely primes capsules across the physical wall to save the small subcolony."
+  },
+  {
+    "task_id": 131,
+    "slug": "biofilm_shuffling_motility_breaking_corpse_walls",
+    "category": "AA: Corpse-Wall Resilience, Biofilm Shuffling & Continuum Mechanics",
+    "title": "Critical Biofilm-Shuffling Motility Threshold Breaking Non-Lytic Corpse Barriers",
+    "scientist_prompt": "Re-run dense Non-Lytic vs Lytic warfare (`R=25`, `30%` fill, `1:1` and `3:1` Att:Prey, `T=3000`, 12 seeds/arm) while adding slow basal biofilm cell shuffling (`Attacker_Movement_Probability_Percent`, `Prey_Movement_Probability_Percent` swept across `{0, 2, 5, 10, 20}%` with `Directionality in {0, 100}%`). Determine the critical motility threshold $M_c$ where NL corpse walls open up and Lytic vs Non-Lytic $\\Delta\\log_{10}\\text{CI}$ collapses toward convergence."
+  },
+  {
+    "task_id": 132,
+    "slug": "slow_lysis_delay_continuum_corpse_persistence",
+    "category": "AA: Corpse-Wall Resilience, Biofilm Shuffling & Continuum Mechanics",
+    "title": "Slow-Lysis Delay Continuum (20m to 999m): From Explosive Clearance to Quasi-Permanent Wall",
+    "scientist_prompt": "Holding single-hit lytic dose fixed at `Attacker_T6SS_L_Units_per_Hit=1` (`NL=0`), sweep `Prey_Sensitivity_vs_Att_Base_Lysis_Delay_min` across `{10, 20, 60, 180, 360, 999}` minutes (`R=25`, `25%` fill, `T=2500`, 10 seeds/delay). Map the smooth phase transition from rapid open-space Lytic sweeping (`10–20m`) to transient corpse-shielding (`>= 180m`) matching permanent NL arrest."
+  },
+  {
+    "task_id": 133,
+    "slug": "mixed_strain_dead_corpse_insulation_buffer",
+    "category": "AA: Corpse-Wall Resilience, Biofilm Shuffling & Continuum Mechanics",
+    "title": "Pre-Seeded Neutral Corpse Bed Insulation Separating Combatants",
+    "scientist_prompt": "Using a 2-stage `-export_final_arena` workflow (`R=20`), first generate a static ring of growth-arrested Non-Lytic corpses (`Dead` gray cells via brief NL-only engagement) vs living cells vs barriers, or contrast pure Lytic (`L=4`) vs mixed `(NL=2, L=2)` vs pure Non-Lytic (`NL=4`) T6SS in tightly intermixed 3-species clusters (`T=1500`, 12 seeds/arm). Quantify how dead non-lytic bands between Attacker and Defender fronts suppress Tit-for-Tat retaliation frequency."
+  },
+  {
+    "task_id": 134,
+    "slug": "sequential_lysis_wave_domino_cascade_kinetics",
+    "category": "AA: Corpse-Wall Resilience, Biofilm Shuffling & Continuum Mechanics",
+    "title": "Multi-Hit Accumulation & Synchronized Lysis-Wave Domino Cascades in Packed Monolayers",
+    "scientist_prompt": "Create a tightly confluent `R=25` monolayer (`95%` fill of Prey with high `Prey_Sensitivity_vs_Att_L_Units_to_Lyse=6`, `Base_Lysis_Delay=30`, inoculated with 7 central Attackers `q^2+qr+r^2 <= 1`). Compare `Attacker_T6SS_L_Units_per_Hit` in `{1, 2, 3, 6}` at matched firing cooldowns (`T=800`, `.bft6` saved every 5 steps, 5 seeds each). Visualize concentric burst-clearance waves and quantify propagation speed jumps across multi-hit vs single-hit lysis."
+  },
+  {
+    "task_id": 135,
+    "slug": "attacker_cooldown_jitter_times_precision_burst_killing",
+    "category": "AA: Corpse-Wall Resilience, Biofilm Shuffling & Continuum Mechanics",
+    "title": "Firing Cooldown Variance (`Min/Max`) × Precision Bursts Against Fast-Regenerating Targets",
+    "scientist_prompt": "Hold mean Attacker firing interval fixed at `4.0` min while comparing tight deterministic firing (`Attacker_T6SS_Fire_Cooldown_Min_min=4`, `Attacker_T6SS_Fire_Cooldown_Max_min=4`) vs broad stochastic jitter (`Min=1, Max=7`), crossed with `Attacker_T6SS_Precision_Percent` `{25, 50, 100}%` against retaliating Defenders (`Sense=90%, MaxShots=6`, `R=25`, `T=1500`, 12 seeds/cell). Test whether lucky `CD=1` double-shots kill Defenders before retaliation completes."
+  },
+  {
+    "task_id": 136,
+    "slug": "tesla_check_valve_detailed_balance_null_and_rescue",
+    "category": "AB: Mechanistic Null & Out-of-Model Falsification Proofs",
+    "title": "Microfluidic Tesla Check-Valve: Passive Detailed-Balance Null & Defender Symmetry Breaking",
+    "scientist_prompt": "Construct an `R=35` symmetric two-chamber channel connected by a classic forward-easy / reverse-loop Tesla check valve (`barrier` geometry, `T=2000`, 15 seeds per direction, Forward vs Reverse Attacker invasion): first prove the passive detailed-balance **null result** (`p > 0.05` Forward vs Reverse arrival/Prey survival under pure movement + AI diffusion), then add `4` Defenders inside the side return-loop at `Attacker_Movement_Prey_AI_Attraction_Percent=10` and prove how active biological asymmetry breaks detailed balance to generate directional rectification."
+  },
+  {
+    "task_id": 137,
+    "slug": "galajda_chevron_ratchet_null_zero_persistence",
+    "category": "AB: Mechanistic Null & Out-of-Model Falsification Proofs",
+    "title": "Galajda Funnel Chevron Ratchet: Proving Zero Velocity Persistence in StepMovement",
+    "scientist_prompt": "Build an asymmetric `V`-shaped Galajda micro-funnel ratchet array dividing a `R=30` disk filled with purely motile non-combative Prey/Attackers (`Probability=100%`, `Directionality=100%`, zero killing, `T=1500`, 15 seeds). Quantify final left- vs right-chamber density asymmetry (targeting null `50:50` equilibrium), mathematically verifying that memoryless 1-step `Directionality` without momentum persistence strictly obeys detailed balance (unlike rod/ballistic run-and-tumble swimmers)."
+  },
+  {
+    "task_id": 138,
+    "slug": "abrams_hydra_effect_falsification_zero_basal_death",
+    "category": "AB: Mechanistic Null & Out-of-Model Falsification Proofs",
+    "title": "Abrams Hydra Effect Audit: Why Increasing Attacker T6SS/Prey Mortality Without Basal Death Cannot Raise Density",
+    "scientist_prompt": "Design a systematic test of the ecological 'Hydra effect' (where added predator mortality raises equilibrial predator abundance) across basal replication & Defender mortality gradients in `R=25`, `T=3000`, 15 seeds/arm. Explain and empirically verify why BacFighT6's zero intrinsic basal death ($d_A = d_P = d_D = 0$) and spatial crowding yield strict negative-monotonic density responses rather than single-species Abrams Hydra overshoots."
+  },
+  {
+    "task_id": 139,
+    "slug": "hagen_poiseuille_w4_null_murray_diffusion",
+    "category": "AB: Mechanistic Null & Out-of-Model Falsification Proofs",
+    "title": "Murray Tree Diffusive vs. Poiseuille w^4 Scaling Null (Fickian Zero-Advection Proof)",
+    "scientist_prompt": "Measure flux of a neutral chemical tracer (`Prey_QS`) and motile cell front arrival across `barrier` channels of widths `w in {1, 2, 3, 4, 6}` at identical length `L=20` (`R=30`, `T=800`, 8 seeds/width). Fit arrival flux vs width $w$: prove it scales linearly (~$w^1$) for Fickian diffusion & diffusive crowding rather than Hagen-Poiseuille bulk flow ($w^4$), establishing clean quantitative model boundaries."
+  },
+  {
+    "task_id": 140,
+    "slug": "pareto_dragon_king_falsification_vs_spinodal_bimodality",
+    "category": "AB: Mechanistic Null & Out-of-Model Falsification Proofs",
+    "title": "Dragon-King Outlier Test vs. Spinodal Two-Attractor Bimodality (80-Seed Noise Ensemble)",
+    "scientist_prompt": "Execute an 80-seed high-noise ensemble in the critical transition zone of `preset=preytoxin` / `battleroyale` (`R=25`, `Prey_Toxin_Start_Probability_Percent=0.04`, `T=2500`, `--winner false`, `-tsv_rate 5`). Fit final Prey abundance and winner-times with Ashman's $D$ bimodality index, Dip test / kernel density, and Weibull/Pareto upper-tail outlier tests to distinguish true spinodal two-attractor bistability and rare `~1-in-80` stochastic rogue extinctions from continuous Pareto Dragon-King power tails."
+  },
+  {
+    "task_id": 141,
+    "slug": "evolution_of_chemotactic_blindness_in_mirage_traps",
+    "category": "AC: Deep Eco-Evolutionary Selection, Cheaters & Genetic Drift",
+    "title": "10-Passage Selection Evolving Chemotactic Blindness (`AI_Attraction -> 0%`) in Mirage Traps",
+    "scientist_prompt": "Using the Chemotactic Mirage trap geometry (`R=25`, `T=1500`/passage) and a 10-passage automated `-export_final_arena` evolutionary loop (12 independent lineages), initialize Attackers with `Attacker_Movement_Prey_AI_Attraction_Percent=100` and compete rare `AI=50%` and `AI=0%` (blind) mutants via seeded invasion fractions across passages. Track `AI_Attraction` evolution in Mirage traps vs Open arenas and prove architectural traps select for chemotactic blindness."
+  },
+  {
+    "task_id": 142,
+    "slug": "evolutionary_lytic_disarmament_in_narrow_pores",
+    "category": "AC: Deep Eco-Evolutionary Selection, Cheaters & Genetic Drift",
+    "title": "10-Passage Selection for Lytic Disarmament (L -> NL) in Bottlenecked Porous Soil",
+    "scientist_prompt": "Test evolutionary disarmament across `10` serial passages (`R=25`, `T=1200`/passage, 10 lineages each) comparing porous bottlenecked soil (`w=1..2` throats) vs Open well-mixed agar: compete high-lytic Attackers (`L=6, NL=0`) vs reduced-lytic / NL mutants (`L=2, NL=4` and `L=0, NL=6`) under `Replication_Reward` costs. Quantify whether narrow-pore corpse sealing and mirage traps select for less destructive effectors."
+  },
+  {
+    "task_id": 143,
+    "slug": "coevolutionary_red_queen_15_passage_arms_race",
+    "category": "AC: Deep Eco-Evolutionary Selection, Cheaters & Genetic Drift",
+    "title": "15-Passage Red Queen Co-Evolution: Attacker Targeting vs. Prey Capsule & Toxin",
+    "scientist_prompt": "Build a 15-passage coupled co-evolution pipeline (`R=25`, `T=1000`/passage, 8 replicate lineages) updating both Attacker traits (`Precision`, `Kin_Exclusion`, `Contact_Sensing_Bias`) and Prey traits (`Prey_Capsule_Max_Protection_Percent` with replication tradeoff `Prey_Replication_Mean_min`, and `Prey_Toxin_Start_Probability_Percent`) in response to prior-passage fitness and survivor bottlenecks via `-export_final_arena`. Classify equilibrium outcomes as escalating arms race, cyclic Red Queen chase, or evolutionary truce."
+  },
+  {
+    "task_id": 144,
+    "slug": "genetic_drift_and_effective_population_size_bottlenecks",
+    "category": "AC: Deep Eco-Evolutionary Selection, Cheaters & Genetic Drift",
+    "title": "Spatial Drift & Effective Population Size (`N_e`) Compression in Disordered Biofilms",
+    "scientist_prompt": "Run 20 replicates out to `T=6,000` min (`-tsv_rate 2`, `R=10` open vs `R=10` with 51 disordered barriers) in oscillatory 3-species Battle Royale. Compute harmonic-mean effective population sizes $N_e$, minimum bottleneck counts $N_{\\min}$ for Attacker, Prey, and Defender separately, inter-peak period variance, and extinction probability vs analytical Wright-Fisher drift expectations."
+  },
+  {
+    "task_id": 145,
+    "slug": "non_retaliating_cheater_defender_invasion_in_slits",
+    "category": "AC: Deep Eco-Evolutionary Selection, Cheaters & Genetic Drift",
+    "title": "Cheater Defender Invasion (`Retaliation_Sense=0%`) Inside Tit-for-Tat Pores",
+    "scientist_prompt": "In `titfortat` / slit-guardian ecologies (`R=25`, `T=2000`, 12 seeds/arm), contrast cooperative retaliating Defenders (`Sense=90%, MaxShots=6`, slower `Defender_Replication_Mean_min=45` signaling metabolic firing cost) against lazy non-retaliating 'cheater' Defenders (`Sense=0%, MaxShots=0`, faster `Defender_Replication_Mean_min=25`) in mixed inoculations (`90:10`, `50:50`, `10:90`) inside open vs partitioned arenas. Determine when spatial clustering shields cooperators from cheater collapse."
+  },
+  {
+    "task_id": 146,
+    "slug": "bft6_directed_t6ss_combat_network_reconstruction",
+    "category": "AD: Single-Cell .bft6 MessagePack v3 Graph & Lineage Forensics",
+    "title": "Single-Cell Directed T6SS Combat Graph Reconstruction from `activeFiringsThisStep`",
+    "scientist_prompt": "Run `preset=battleroyale` (`R=30`, seed 42, `T=500`, `Simulation_History_Record_Rate=1` saving all 501 full frames into `.bft6`). Decode every frame's `activeFiringsThisStep` and 32-element `cells` arrays (`id_num`, `q`, `r`, `type`) to construct the exact time-resolved directed combat interaction graph: compute in-degree/out-degree distributions, kin-fire fractions, cross-species attack motifs, and reciprocity rates."
+  },
+  {
+    "task_id": 147,
+    "slug": "bft6_retaliation_cascade_single_cell_forensics",
+    "category": "AD: Single-Cell .bft6 MessagePack v3 Graph & Lineage Forensics",
+    "title": "Tracing `sensedAttackFromKey` -> `retaliationsRem` Tit-for-Tat Chains at Single-Cell Resolution",
+    "scientist_prompt": "Run `preset=titfortat` (`R=25`, seed 77, `T=400`, `Simulation_History_Record_Rate=1`). Decode `sensedAttackFromKey`, `isRetaliating`, `retaliationTargetKey`, `retaliationsRem`, and `maxRetalBurst` across consecutive `.bft6` frames to isolate real single-cell Tit-for-Tat retaliation chains, measuring exact sensing latency, retargeting persistence when the attacker moves or dies, and missed vs lethal retaliatory bursts."
+  },
+  {
+    "task_id": 148,
+    "slug": "bft6_capsule_layer_maturation_wavefront_imaging",
+    "category": "AD: Single-Cell .bft6 MessagePack v3 Graph & Lineage Forensics",
+    "title": "Spatiotemporal Mapping of Individual Cell `capsuleLayers` (0 -> 5) Under Division & Grazing",
+    "scientist_prompt": "In `preset=qs` (`R=25`, seed 42, `T=600`, `Simulation_History_Record_Rate=5`) comparing `Prey_Capsule_Inheritance_On_Division=false` vs `true`, decode `capsuleLayers`, `capsuleCD`, and `isFormingCapsule` across all Prey in `.bft6`. Plot radial capsule maturity gradients from protected colony cores to newly divided, unarmored invasive margins and correlate `capsuleLayers` at moment of hit with survival probability."
+  },
+  {
+    "task_id": 149,
+    "slug": "bft6_claimed_replication_rewards_and_super_predator_lineages",
+    "category": "AD: Single-Cell .bft6 MessagePack v3 Graph & Lineage Forensics",
+    "title": "Lineage Fitness Skew & Spatial Hotspots of `claimedRepRewards` in Predatory Attackers",
+    "scientist_prompt": "Run `preset=predation` and `battleroyale` (`R=35`, seed 42, `T=1000`, `Simulation_History_Record_Rate=10`). Using `.bft6` cell fields (`id_num`, `kills`, `lyses`, `claimedRepRewards`, `q`, `r`), build the lifetime joint distribution of `(kills, lyses, claimedRepRewards)`, map where reward surges cluster along expanding fronts, and test how strongly top 5% 'apex killer' cells drive population expansion."
+  },
+  {
+    "task_id": 150,
+    "slug": "bft6_cell_id_kaplan_meier_hazard_vs_front_distance",
+    "category": "AD: Single-Cell .bft6 MessagePack v3 Graph & Lineage Forensics",
+    "title": "Per-Cell Survival Analysis: Hazard Rate by Distance from Colony Interface (`id_num` Tracking)",
+    "scientist_prompt": "Track every individual `cell.id_num` across consecutive `.bft6` frames (`R=25`, `preset=density`, `T=600`, `Simulation_History_Record_Rate=2`, 5 seeds). Compute exact cell birth-to-death / lysis survival curves stratified by instantaneous distance from the nearest enemy at `t=0` and mean neighborhood composition, fitting exponential vs Weibull lifetime hazards."
+  },
+  {
+    "task_id": 151,
+    "slug": "blocked_instant_reward_and_reward_range_audit",
+    "category": "AE: Engine-Boundary, Discrete-Update & Quirk Forensics",
+    "title": "Blocked-Cell Instant Replication Reward (`Reward_Mean_min=-1`) & Reward Variance Audit",
+    "scientist_prompt": "Inspect BacFighT6's predatory lysis reward behavior when newly rewarded attackers sit completely surrounded with zero empty adjacent hexes (`Attacker_Replication_Reward_Mean_min=-1` sets cooldown to 0, while `Attacker_Replication_Reward_Range_min` governs delayed reward spread). Run controlled `cellsData`/crowded-core tests plus an `R=25` sweep (`Mean_min in {-1, 15, 30}` x `Range_min in {0, 5, 10}`, 10 seeds each) decoding `.bft6` `repCD` and `claimedRepRewards` to quantify how confinement vs immediate reward alters effective division speed."
+  },
+  {
+    "task_id": 152,
+    "slug": "defender_final_shot_dual_firing_and_retaliation_overflow",
+    "category": "AE: Engine-Boundary, Discrete-Update & Quirk Forensics",
+    "title": "Defender Final-Shot Retaliation & Random-Fire Coincidence Audit",
+    "scientist_prompt": "Test exact Defender firing phase transitions by decoding step-by-step `.bft6` frames (`Simulation_History_Record_Rate=1`, `R=15`, `T=200`, seed 42) with high `Defender_Random_Fire_Chance_Percent=100`, `Defender_Random_Fire_Cooldown_Min_min=1`, `Defender_Random_Fire_Cooldown_Max_min=1`, `Defender_Retaliation_Sense_Chance_Percent=100`, `Defender_Retaliation_Max_Shots=3`. Count steps where a Defender transitions out of `retaliationsRem === 1 -> 0` and verify whether dual firing occurs on the burst-completion step."
+  },
+  {
+    "task_id": 153,
+    "slug": "sequential_update_phase_ordering_sensitivity",
+    "category": "AE: Engine-Boundary, Discrete-Update & Quirk Forensics",
+    "title": "Discrete Synchronous-Step Phase Order: First-Mover Advantage Across Identical Symmetric Duels",
+    "scientist_prompt": "BacFighT6 steps in a fixed sequence: `cleanup -> preyToxin -> attackerFire -> defenderFire -> replicate -> move -> diffusion -> cprg`. Design symmetric 1v1 and concentric mirror `-arena` pairs (`R=15`, `T=300`, 50 seeds) placed at opposing coordinates `(q, r)` vs `(-q, -r)` and inserted in forward vs reversed TSV row order (`cellsData` / `-arena`). Measure whether `Map` insertion order or Attacker-before-Defender phase precedence produces statistically detectable tie-breaking asymmetry."
+  },
+  {
+    "task_id": 154,
+    "slug": "cprg_michaelis_menten_analytical_ode_verification",
+    "category": "AE: Engine-Boundary, Discrete-Update & Quirk Forensics",
+    "title": "Analytical Michaelis-Menten Verification Across `CPRG_Initial_Substrate_Units` & `CPRG_LacZ_Km_Units`",
+    "scientist_prompt": "Quantitatively validate `script.js`'s CPRG enzymatic integrator against exact Michaelis-Menten ODE predictions: run stationary lysing Prey (`Attacker=0`, or controlled exact lysis count) across a 3x3 factorial of `CPRG_Initial_Substrate_Units` `{1e4, 1e6, 1e8}` x `CPRG_LacZ_Km_Units` `{1e4, 1e6, 1e8}` x `Prey_LacZ_Units_per_Lysis` `{1, 5, 25}` (`R=20`, `T=300`, `-tsv_rate 1`). Compare numerical `CPRGConverted(t)` at every minute against the closed-form solution $v = k_{\\text{cat}} E S / (K_m + S)$ and compute exact truncation/integration error."
+  },
+  {
+    "task_id": 155,
+    "slug": "render_rate_image_size_and_step_rate_frame_parity",
+    "category": "AE: Engine-Boundary, Discrete-Update & Quirk Forensics",
+    "title": "Frame-Alignment & Export Controls Audit (`Image_Export_Enabled`, `Image_Export_Size_px`, `Simulation_Render_Rate`, `-step_rate`)",
+    "scientist_prompt": "Run a single short Battle Royale `.bft6` session (`R=20`, seed 42, `T=100`, `Simulation_History_Record_Rate=5`, `Simulation_Render_Rate_every_N_steps=10`, `Image_Export_Enabled=true`, `Image_Export_Size_px=400`), then compare: (a) direct PNGs written by `headless.js`, (b) offline `render.js` frames at `-from 15 -to 95 -rate 4` vs `-from 15 -to 95 -step_rate 20`, and (c) exact SHA-256 checksums of matching-step PNG pixel buffers and MP4 streams to verify bit-identical headless vs offline rendering."
+  },
+  {
+    "task_id": 156,
+    "slug": "smith_2020_ci_150_condition_equilibrium_replication",
+    "category": "AF: Classic Wet-Lab Microbiology Literature Reconstructions",
+    "title": "Smith et al. (2020) Replication: Equilibrium Log10 Competitive Index Across 150 Density x Ratio Pairs",
+    "scientist_prompt": "Reconstruct the equilibrium version of Smith et al. (2020): run 5 initial densities (`2%, 5%, 10%, 25%, 40%`) x 3 initial ratios (`1:1, 3:1, 10:1`) x 10 seeds = `150` matched pairs comparing Lytic (`L=3, NL=0`) vs Non-Lytic (`NL=3, L=0`) Attackers out to **`T=1,500` min** (`R=20`, `--winner false`, `-tsv_rate 50`). Compute paired Competitive Index $\\Delta \\log_{10}\\text{CI}$, Wilcoxon signed-rank p-values, and Prey extinction rates to reproduce the transition from sparse early nulls to 150/150 Lytic superiority at equilibrium."
+  },
+  {
+    "task_id": 157,
+    "slug": "basler_2013_aeruginosa_dueling_microcolony_assay",
+    "category": "AF: Classic Wet-Lab Microbiology Literature Reconstructions",
+    "title": "Basler et al. (2013) Replication: Spatial T6SS Tit-for-Tat Microcolony Dueling Microscopy Assay",
+    "scientist_prompt": "Reconstruct the mixed-microcolony microscopy experiment of Basler et al. (2013): seed closely adjacent 7-cell colonies of T6SS+ Attackers, Tit-for-Tat Retaliating Defenders (`Sense=90%, MaxShots=5`), and non-retaliating Prey (`R=20`, `T=600`, `Simulation_History_Record_Rate=10`, CPRG off), comparing WT vs $\\Delta\\text{retaliation}$ (`Sense=0%`). Render time-lapse frame montages and quantify Attackers lysed specifically at the Attacker-Defender contact boundary."
+  },
+  {
+    "task_id": 158,
+    "slug": "borgeaud_2015_vibrio_qs_gated_killing_density_curve",
+    "category": "AF: Classic Wet-Lab Microbiology Literature Reconstructions",
+    "title": "Borgeaud et al. (2015) Replication: Quorum-Gated T6SS Activation & Killing Density Curve",
+    "scientist_prompt": "Reproduce Borgeaud et al. (2015)'s QS-activated killing phenomenology in *Vibrio cholerae*: using `Attacker_QS_Production_Rate_per_min=20`, `Attacker_QS_Activation_Midpoint_K=800`, `n=4`, co-culture QS+ vs $\\Delta\\text{QS}$ (`K=-1` constitutive vs `Production=0` dead) Attackers with Prey across initial cell densities from `1%` to `60%` (`R=25`, `T=800`, 8 seeds/point). Show how low-density inocula remain peaceful until colony confluence triggers synchronous T6SS killing."
+  },
+  {
+    "task_id": 159,
+    "slug": "borenstein_2015_established_microcolony_interface_scaling",
+    "category": "AF: Classic Wet-Lab Microbiology Literature Reconstructions",
+    "title": "Borenstein et al. (2015) Replication: Established Microcolony Perimeter-vs-Volume Protection",
+    "scientist_prompt": "Test Borenstein et al. (2015)'s interface-scaling hypothesis in custom `-arena` TSVs (`R=35`, `T=1000`, 10 seeds each): compare equal total initial counts (`61 Att + 61 Prey`) seeded either as randomly intermingled 1-cell specks vs single large consolidated hexagonal Prey disks (`r=4` = 61 cells) vs divided small clusters (`7x` clusters). Prove how perimeter-to-area geometry and Non-Lytic dead rim shells enable established Prey microcolonies to survive fast T6SS+ Attackers."
+  },
+  {
+    "task_id": 160,
+    "slug": "mavridou_2018_colicin_spatial_altruism_vs_well_mixed",
+    "category": "AF: Classic Wet-Lab Microbiology Literature Reconstructions",
+    "title": "Mavridou et al. (2018) Replication: Weak-Lethality Bacteriocin Altruism in Structured vs. Unstructured Communities",
+    "scientist_prompt": "Reconstruct Mavridou et al. (2018) demonstrating how spatial structure rescues costly bacteriocin producers when non-producers ('invaders') rapidly win in homogeneous mixtures: compare clustered Prey-producer microcolonies vs shuffled/motile high-mixing mixtures (`Prey_Movement_Probability_Percent=90`, `Attacker_Movement_Probability_Percent=90`) across low toxin lethality (`StartProb=0.05..0.5%`, `R=25`, `T=1200`, 10 seeds each)."
+  },
+  {
+    "task_id": 161,
+    "slug": "bayesian_active_learning_max_coexistence_budget",
+    "category": "AG: Active Learning, Surrogate Modeling & Phase-Volume Robustness",
+    "title": "Fixed-Budget (40-Run) Sequential Active Learning for Longest 3-Species Coexistence",
+    "scientist_prompt": "Write a self-contained closed-loop optimizer (no grid search!) limited to a hard budget of `40` simulation runs (`R=25`, `T=3000`, `--winner true`) tuning 6 continuous parameters (`Attacker_Precision`, `Attacker_Movement_Prob`, `Prey_Replication_Mean`, `Prey_Capsule_Max_Protection`, `Prey_Toxin_Start_Prob`, `Defender_Retaliation_Sense`). Start with 12 Latin Hypercube points and run 28 iterative expected-improvement / UCB candidates; report iteration-by-iteration best coexistence duration and validate the winning regime across 20 held-out seeds."
+  },
+  {
+    "task_id": 162,
+    "slug": "early_trajectory_ml_outcome_classifier",
+    "category": "AG: Active Learning, Surrogate Modeling & Phase-Volume Robustness",
+    "title": "Forecasting Long-Run Ecological Fate (`t=2000`) from First 80 Minutes (`t=0..80`) Telemetry",
+    "scientist_prompt": "Generate a 120-run diverse randomized Battle Royale dataset (`R=30`, `T=2000`, `-tsv_rate 1`) spanning Attacker Win, Prey Win, Defender Win, and 3-Species Draw outcomes. Using ONLY features computed from `t=0..80` (`dN/dt`, early lysis ratios, dead corpse slope, firing acceleration), train and 5-fold cross-validate a classifier predicting final `t=2000` winner class; report macro-F1, per-class AUROC, confusion matrix, and earliest horizon `t*` achieving >85% forecast accuracy."
+  },
+  {
+    "task_id": 163,
+    "slug": "symbolic_scaling_law_front_velocity",
+    "category": "AG: Active Learning, Surrogate Modeling & Phase-Volume Robustness",
+    "title": "Empirical Scaling Law Discovery for Planar T6SS Invasion Front Velocity",
+    "scientist_prompt": "Sweep a wide 4D design (`R=35`, horizontal channel `-arena`, 3 seeds/cell) varying `Attacker_Replication_Mean_min` `{20, 40, 80}`, `Attacker_T6SS_Fire_Cooldown` `{1, 3, 6}`, `Attacker_Movement_Probability_Percent` `{0, 25, 75}`, and `Prey_Sensitivity_vs_Att_Base_Lysis_Delay_min` `{10, 40}`. Extract steady invasion front speed $v$ (hexes/min), fit candidate analytical scaling formulas (additive vs harmonic vs Fisher-KPP $\\sqrt{D r}$ forms), and report $R^2$ and out-of-sample RMSE."
+  },
+  {
+    "task_id": 164,
+    "slug": "lhs_phase_volume_robustness_around_pareto_oscillators",
+    "category": "AG: Active Learning, Surrogate Modeling & Phase-Volume Robustness",
+    "title": "50-Point Latin Hypercube Phase-Volume Robustness Around 3-Species Oscillators (`T=10,000`)",
+    "scientist_prompt": "Evaluate structural robustness of a tuned 3-species Battle Royale oscillator (3-species oscillatory regime: motile Attacker + fast Prey + dividing rewarded Defender, `R=25`): sample `50` LHS parameter vectors perturbing 8 key biological rates by `±20%` (`n=3` seeds each = 150 runs to `T=10,000` min). Compute the surviving phase-volume fraction (`%` of draws sustaining 3 species past `5,000` and `10,000` min) and identify the single most fragile axis collapsing oscillation."
+  },
+  {
+    "task_id": 165,
+    "slug": "inverse_parameter_recovery_from_noisy_cprg_only",
+    "category": "AG: Active Learning, Surrogate Modeling & Phase-Volume Robustness",
+    "title": "Inverse Inference from a Noisy Indirect Channel: Recovering T6SS Parameters Using Only CPRG",
+    "scientist_prompt": "Generate a hidden reference wet-lab curve (`R=25`, `T=600`, seed 88, `-tsv_rate 15`) recording ONLY cumulative `CPRGConverted(t)` plus realistic Gaussian measurement noise ($\\sigma = 2\\%$ of final signal), withholding all live/dead cell counts! Using multi-start Nelder-Mead / surrogate optimization, recover the hidden 3-parameter vector (`Attacker_T6SS_Precision_Percent`, `Attacker_T6SS_Fire_Cooldown_Min_min`, `Attacker_T6SS_L_Units_per_Hit`) solely by matching CPRG trajectories, and quantify parameter identifiability confidence ridges."
+  },
+  {
+    "task_id": 166,
+    "slug": "hexagonal_site_percolation_vs_dynamical_invasion",
+    "category": "AH: Spatial Topology, Percolation Theory & Morphometrics",
+    "title": "Exact Hexagonal Site-Percolation Threshold (p_c ~ 0.50) vs. Dynamical T6SS Invasion",
+    "scientist_prompt": "Across 15 random barrier occupancy fractions $\\phi \\in [0.20, 0.70]$ (`R=30`, 10 independent realizations each = 150 `-arena` TSVs), compute: (a) static geometric spanning percolation probability $P_{\\text{geo}}(\\phi)$ from `q=-28` to `q=+28`, and (b) actual dynamical Attacker invasion probability $P_{\\text{inv}}(\\phi)$ at `T=2500` under both Lytic and Non-Lytic T6SS (`Attacker_Movement_Probability_Percent=50`, `AI=100%`). Measure how much dynamic corpse-plugging shifts the effective invasion percolation threshold below $p_c$."
+  },
+  {
+    "task_id": 167,
+    "slug": "betti_numbers_euler_characteristic_of_refuges",
+    "category": "AH: Spatial Topology, Percolation Theory & Morphometrics",
+    "title": "Computational Topology (Betti-0 Components & Betti-1 Loops) of Surviving Prey Refuges",
+    "scientist_prompt": "Run porous-media Battle Royale (`R=30`, barrier fill `15%, 30%, 45%`, `T=1500`, 8 seeds each, saving `.bft6`). At `t=0, 300, 900, 1500`, compute exact hexagonal connected components (Betti number $\\beta_0$), enclosed topological cavities/holes (Betti number $\\beta_1$), and Euler characteristic $\\chi = \\beta_0 - \\beta_1$ of surviving Prey colonies vs Attacker fronts. Show whether Prey survival relies on disconnected fragments ($\\beta_0 \\gg 1$) or barrier-protected loop enclaves."
+  },
+  {
+    "task_id": 168,
+    "slug": "geodesic_tortuosity_predicting_chemotactic_lag",
+    "category": "AH: Spatial Topology, Percolation Theory & Morphometrics",
+    "title": "Shortest-Path Geodesic Tortuosity Predicting Chemotactic Arrival Lag & Prey Head-Start",
+    "scientist_prompt": "Construct 12 distinct maze / porous soil `-arena` realizations (`R=30`) spanning shortest-path tortuosity $\\tau = L_{\\text{geo}} / L_{\\text{Euclid}}$ from `1.0` to `4.5`, placing an Attacker focus at `(-20, 0)` and Prey target colony at `(+20, 0)` (`T=2000`, 5 seeds/maze). Compute exact BFS hex-grid shortest-path tortuosity and regress time-to-first-kill and total Prey growth head-start against $\\tau$ and mean corridor bottleneck width."
+  },
+  {
+    "task_id": 169,
+    "slug": "fractal_dimension_box_counting_of_territory_fronts",
+    "category": "AH: Spatial Topology, Percolation Theory & Morphometrics",
+    "title": "Minkowski-Bouligand (Box-Counting) Fractal Dimension of Advancing T6SS Boundaries",
+    "scientist_prompt": "Compare boundary geometry across three regimes (`R=45`, `T=1000`, seed 42, saving `.bft6`): (a) stationary growth with random killing (`Movement=0%`), (b) motile chemotactic Battle Royale (`Movement=50%`), and (c) porous-soil invasion (`35%` barriers). Decode final `.bft6` spatial coordinates, extract interface boundary hexes (Attacker adjacent to Prey/Defender/Dead), and compute multiscale box-counting fractal dimension $D_f \\in [1, 2]$."
+  },
+  {
+    "task_id": 170,
+    "slug": "radial_pair_correlation_functions_g_r",
+    "category": "AH: Spatial Topology, Percolation Theory & Morphometrics",
+    "title": "Radial Pair-Correlation Functions g_AA(r), g_AP(r), and g_AD(r) in Battle Royale",
+    "scientist_prompt": "From `preset=battleroyale` (`R=45`, `T=1500`, 6 seeds, saving `.bft6` at `t=0, 500, 1000, 1500`), compute hexagonal graph-distance pair-correlation functions $g_{ij}(d)$ ($d = 1..15$ hexes, edge-corrected against random Monte Carlo null distributions on the disk) for Attacker-Attacker self-clustering, Attacker-Prey contact depletion/attraction, and Defender-Prey mutualistic co-localization."
+  },
+  {
+    "task_id": 171,
+    "slug": "transfer_entropy_in_three_species_oscillators",
+    "category": "AI: Information Theory, Causality & Predictability Horizons",
+    "title": "Directed Information Flow: Pairwise Transfer Entropy in Three-Species Oscillations",
+    "scientist_prompt": "Simulate a long 3-species Battle Royale oscillator (`R=35`, `T=8,000`, `-tsv_rate 2`, 10 seeds yielding `4,001` time points/seed). Using binned/symbolic increments $\\Delta N_i(t)$, compute pairwise directed Transfer Entropy $TE_{A \\to P}$, $TE_{P \\to A}$, $TE_{D \\to A}$, $TE_{A \\to D}$, $TE_{P \\to D}$, and $TE_{D \\to P}$ across lags `k=1..20` min with stationary block-bootstrap significance tests. Quantify whether Attacker-Prey or Defender-Attacker coupling dominates causal information flow."
+  },
+  {
+    "task_id": 172,
+    "slug": "granger_causality_cprg_velocity_vs_lysis_bursts",
+    "category": "AI: Information Theory, Causality & Predictability Horizons",
+    "title": "Granger Causality Lag Between Latent Prey Lysis Bursts & CPRG Optical Readout",
+    "scientist_prompt": "Using a `T=1,200` (`-tsv_rate 1`) dynamic assay with active CPRG reporter (`kcat=5`, `Km=1e6`, `Initial_Substrate=1e6`, `R=30`, 8 seeds), compute instantaneous `d(CPRGConverted)/dt` alongside latent `PreyLysed(t)` bursts (`DeadLysingPrey` & `CumulativePreyLysed`). Fit VAR/Granger causality models across lags `1..30` min to measure optical signal delay, smoothing distortion, and cross-correlation attenuation when substrate begins depleting."
+  },
+  {
+    "task_id": 173,
+    "slug": "early_warning_signals_stochastic_extinction",
+    "category": "AI: Information Theory, Causality & Predictability Horizons",
+    "title": "Critical Transitions: Composite Early-Warning Indicators Before Stochastic Collapse",
+    "scientist_prompt": "Select a marginally persistent regime (`R=20`, ~30-50% 3-species extinction rate over `T=3,000`, `-tsv_rate 1`, 25 seeds) so ~10 runs collapse at stochastic times $t_c$ and ~10 persist. Compute rolling-window early-warning indicators (variance, lag-1 autocorrelation AR(1), skewness, coefficient of variation) on surviving vs collapsing trajectories aligned backwards from $t_c$, calculating Kendall's $\\tau$ and ROC lead time prior to collapse."
+  },
+  {
+    "task_id": 174,
+    "slug": "single_cell_butterfly_effect_lyapunov_divergence",
+    "category": "AI: Information Theory, Causality & Predictability Horizons",
+    "title": "Microscopic Sensitivity to Initial Conditions: Single-Cell `cellsData` Butterfly Effect",
+    "scientist_prompt": "From an exact deterministic Battle Royale snapshot (`R=25`, `T=1000`, seed 42, `cellsData` / `-arena`), run baseline vs perturbed realizations shifting ONE single cell by 1 hex (`q0r0A -> q1r0A` via `cellsData`), swapping one Attacker<->Prey pair, or deleting 1 Defender (`q0r0E`). Because BacFighT6's PRNG stream advances per active event, trace trajectory divergence $|N_{\\text{pert}}(t) - N_{\\text{base}}(t)|$ step-by-step from `t=0..1000` (`-tsv_rate 1`) and measure effective divergence timescale and final outcome sensitivity."
+  },
+  {
+    "task_id": 175,
+    "slug": "lempel_ziv_spatiotemporal_pattern_complexity",
+    "category": "AI: Information Theory, Causality & Predictability Horizons",
+    "title": "Algorithmic Complexity (Lempel-Ziv Compressibility) of Microbial Spatial Regimes",
+    "scientist_prompt": "Record dense `.bft6` trajectories (`R=30`, `T=600`, `Simulation_History_Record_Rate=5`, 5 seeds each) across 5 canonical regimes: (1) sessile crystal freeze (Non-Lytic), (2) diffusive motile mixing, (3) QS traveling fronts, (4) Battle Royale 3-species oscillations, and (5) random Poisson noise control. Encode each grid snapshot into spatial strings / space-time arrays and quantify Lempel-Ziv (`zlib`/LZ78) algorithmic entropy separating ordered pattern formation from featureless homogenization."
+  },
+  {
+    "task_id": 176,
+    "slug": "colonic_crypt_villus_mucosa_habitat",
+    "category": "AJ: Biomimetic & Real-World Microbial Microhabitat Engineering",
+    "title": "Colonic Crypt-Villus Mucosa Model: Commensal Refuge Under Lumenal T6SS Invasion",
+    "scientist_prompt": "Engineer a realistic biomimetic `-arena` TSV (`R=35`, `T=2000`, 10 seeds/arm) depicting a 4-crypt intestinal mucosal cross-section: deep narrow blind-ended crypts (`width 2–3`, depth `12`) opening onto a wide upper lumen (`y > 0`). Seed beneficial commensal Prey inside crypt bases, sentinel Defenders near crypt necks, and invading Attackers in the open lumen; test whether crypt depth (`6` vs `14`), `Prey_QS` Neumann autoinducer buildup inside crypt bottoms, and neck Defenders create an unbreachable commensal reservoir despite total lumen sweep."
+  },
+  {
+    "task_id": 177,
+    "slug": "dental_plaque_stratified_multispecies_biofilm",
+    "category": "AJ: Biomimetic & Real-World Microbial Microhabitat Engineering",
+    "title": "Stratified Oral Plaque Biofilm: Multi-Layer Capsule + Defender + Bacteriocin Zonation",
+    "scientist_prompt": "Build an asymmetric stratified biofilm `-arena` (`R=30`, substratum barrier base at bottom, free planktonic top layer, `T=1800`, 10 seeds/condition) containing basal encapsulated Prey (`Prey_Capsule_System_Enabled=true`), intermediate Defender barrier guild, and invading exogenous Attackers arriving from the outer planktonic boundary. Compare single-defense vs stacked multi-guild zonation and measure layer-by-layer turnover in `.bft6`."
+  },
+  {
+    "task_id": 178,
+    "slug": "four_chamber_serial_microfluidic_chemostat_cascade",
+    "category": "AJ: Biomimetic & Real-World Microbial Microhabitat Engineering",
+    "title": "Four-Chamber Serial Microfluidic Ecosystem via `-export_final_arena` Transfers",
+    "scientist_prompt": "Simulate ecological succession across a 4-chamber serial microfluidic gradient (`R=20`, 4 stages x `400` min, `-export_final_arena` piping Stage $k$ survivors into Stage $k+1$ under shifting environmental parameters: Stage 1 open agar -> Stage 2 narrow-pore barrier -> Stage 3 high-viscosity diffusion shift -> Stage 4 high-nutrient rapid growth [`Mean_min=18`]). Track path-dependent legacy effects by comparing the 4-stage cascade against direct inoculation into Stage 4."
+  },
+  {
+    "task_id": 179,
+    "slug": "six_island_rps_metapopulation_bridge_migration",
+    "category": "AJ: Biomimetic & Real-World Microbial Microhabitat Engineering",
+    "title": "Spatially Explicit 6-Island Metapopulation Connected by Tunable Barrier Bridges",
+    "scientist_prompt": "Construct a hexagonal ring of `6` isolated micro-islands (`R=35`, radius-7 pockets linked clockwise by `1`-hex vs `2`-hex vs `3`-hex `barrier` bridges, `T=3500`, 10 seeds/bridge width) with heterogeneous local initial ratios (`A`-dominated, `P`-dominated, `D`-dominated islands). Quantify synchronization vs asynchronous traveling waves across islands and locate the bridge width that maximizes global 3-species persistence over monoculture takeover."
+  },
+  {
+    "task_id": 180,
+    "slug": "dual_porosity_soil_aggregate_core_shell",
+    "category": "AJ: Biomimetic & Real-World Microbial Microhabitat Engineering",
+    "title": "Dual-Porosity Soil Aggregate: Coarse Macropore Shell Around Fine Micropore Core",
+    "scientist_prompt": "Design a biomimetic soil aggregate `-arena` (`R=35`, `T=2500`, 12 seeds/arm): a tightly packed fine-micropore inner core (`r <= 18`, 40% barriers with narrow 1-2 hex throats) encased in a coarse macropore outer mantle (`18 < r <= 33`, 15% barriers with wide passages). Inoculate Prey & Defenders homogeneously and Attackers outside (`r > 30`). Compare this coarse-shell/fine-core aggregate against inverted (fine-shell/coarse-core) and uniform-porosity (`phi=28%`) controls matched for total open hexes."
+  },
+  {
+    "task_id": 181,
+    "slug": "vector_field_chemotactic_gradient_overlay_figure",
+    "category": "AK: Advanced Chemical-Field & Multi-Scale Scientific Visualization",
+    "title": "Vector-Field Visualization: Overlaying Analytical Chemotactic Gradients (grad AI) on Arena States",
+    "scientist_prompt": "Run a spatial decoy / foraging simulation (`R=30`, `preset=movement` + `Prey_QS_Production_Rate_per_min=60` + barriers, `T=500`, saving `.bft6`). Decode spatial `preyAiGrid` and `preyToxinLGrid` fields at `t=50, 200, 450` and write a `@napi-rs/canvas` or SVG renderer drawing color-mapped concentration contours PLUS local discrete hexagonal gradient vectors ($\\nabla \\text{AI}$) overlaid directly atop live/dead cell positions."
+  },
+  {
+    "task_id": 182,
+    "slug": "four_panel_synchronized_cinematic_dashboard_video",
+    "category": "AK: Advanced Chemical-Field & Multi-Scale Scientific Visualization",
+    "title": "4-Panel Synchronized Presentation Movie: Arena + Chemical Overlay + Curves + Phase Portrait",
+    "scientist_prompt": "Produce a publication-grade `1600x900` (or `1600x1000`), `30 fps` H.264 MP4 movie for a `T=2,400` min oscillating Battle Royale (`R=40`, seed 42, `Simulation_History_Record_Rate=8`, `-tsv_rate 1`, `CPRG=0`) tiling 4 synchronized views in every frame: (1) canonical cell arena, (2) live extracellular Prey AI / Toxin field heatmap, (3) scrolling 1-min time-series trajectories with cursor, and (4) animated 3D/2D Attacker-vs-Prey phase-space orbit trace."
+  },
+  {
+    "task_id": 183,
+    "slug": "multiscale_zoom_atlas_r5_to_r50_diagnostics",
+    "category": "AK: Advanced Chemical-Field & Multi-Scale Scientific Visualization",
+    "title": "Multi-Scale Spatial Zoom Atlas: Local Micro-Neighborhood to Global Disk Mechanics",
+    "scientist_prompt": "From a large `R=50` porous Battle Royale `.bft6` archive (`T=1200`, seed 42, saving keyframes every 100 steps), synthesize a multi-scale visual figure atlas showing: (1) full `R=50` disk overview (`7,651` hexes), (2) medium `r=15` mesoscale sector focusing on a crowded barrier pore, and (3) zoomed `r=5` micro-patch diagram annotating individual cell `id_num`, `capsuleLayers`, accumulated toxin hits, and active firing arrows."
+  },
+  {
+    "task_id": 184,
+    "slug": "synchronized_2x2_counterfactual_video_grid",
+    "category": "AK: Advanced Chemical-Field & Multi-Scale Scientific Visualization",
+    "title": "Synchronized 2x2 Counterfactual Comparison Video Grid Sharing Exact Seed & Initial Grid",
+    "scientist_prompt": "Using identical initial placement (`-arena`) and `Simulation_Seed=42` (`R=25`, `T=800`), run a 2x2 factorial (`Lytic vs Non-Lytic` x `No Capsule vs 80% Capsule`, `CPRG=0`, `.bft6` every 4 steps) and composite all 4 arenas into a single synchronized `2x2` `1600x1600` (or `1200x1200`) H.264 MP4 movie with live per-quadrant population counters and winner banners."
+  },
+  {
+    "task_id": 185,
+    "slug": "webapp_url_roundtrip_fidelity_12_regimes_compendium",
+    "category": "AK: Advanced Chemical-Field & Multi-Scale Scientific Visualization",
+    "title": "Live-Browser WebApp URL Synthesis & Parity Verification Across 12 Diverse Regimes",
+    "scientist_prompt": "Construct a reproducible interactive HTML catalog covering 12 canonical BacFighT6 regimes (all 10 presets plus a `Data_Table_Record_Rate` decoupled run and an `-arena`-free `cellsData` duel). For all 12, generate `<prefix>_webapp_link.txt` via `headless.js`, verify that parsing the query string from each generated URL and re-running via CLI reproduces the exact original `_data_table.tsv` SHA-256 hash (`12/12`), and include interactive summary sparklines."
+  },
+  {
+    "task_id": 186,
+    "slug": "preregistered_two_stage_study_holm_bonferroni",
+    "category": "AL: Experimental Design, Statistical Rigor & Confounder Audits",
+    "title": "Pre-Registered Two-Stage Discovery-to-Confirmation Pipeline with Holm-Bonferroni Control",
+    "scientist_prompt": "Demonstrate strict confirmatory statistical discipline: first run an exploratory `12`-arm pilot (`n=4` seeds/arm, `R=25`, `T=1200`) scanning Battle Royale perturbations to lock ONE top primary hypothesis, ONE secondary endpoint, and a fixed target sample size (`n=30`/arm). Execute the completely independent fresh-seed confirmatory study (`seeds 5001..5030`), compute Holm-Bonferroni corrected p-values, Cliff's delta / bootstrap 95% CIs, and document whether the pilot effect shrinks ('winner's curse')."
+  },
+  {
+    "task_id": 187,
+    "slug": "simpsons_paradox_in_pooled_t6ss_datasets",
+    "category": "AL: Experimental Design, Statistical Rigor & Confounder Audits",
+    "title": "Spurious Reversal & Simpson's Paradox When Pooling Across Initial Fill Densities",
+    "scientist_prompt": "Construct a computational demonstration of Simpson's Paradox in T6SS competition: evaluate two strains (e.g., high-Contact-Bias Attacker vs low-Contact-Bias Attacker, or Capsule-Inherit vs No-Inherit) asymmetrically sampled across low (`5%`) vs high (`40%`) fill densities (`R=20`, `T=800`, unbalanced replicate design). Show rigorously how naive pooled statistics reverse the true stratified conditional sign, and recover the unbiased stratum-weighted estimate."
+  },
+  {
+    "task_id": 188,
+    "slug": "optional_stopping_phacking_inflation_audit",
+    "category": "AL: Experimental Design, Statistical Rigor & Confounder Audits",
+    "title": "Quantifying Optional-Stopping & Time-Point Cherry-Picking False-Positive Inflation",
+    "scientist_prompt": "Run `60` paired Battle Royale A/A null simulations (identical parameters, comparing independent seed blocks `1..60` vs `61..120`, `R=25`, `T=2400`, `-tsv_rate 50`). Compute nominal p-value trajectories every 50 minutes from `t=100` to `t=2400`: quantify the exact false-positive inflation rate if an analyst stops or reports whichever horizon `t` looks 'most significant' (`p < 0.05` anytime), vs pre-registered fixed-horizon or permutation-adjusted significance."
+  },
+  {
+    "task_id": 189,
+    "slug": "minimum_detectable_effect_rare_event_extinction",
+    "category": "AL: Experimental Design, Statistical Rigor & Confounder Audits",
+    "title": "Power Curves for Rare Stochastic Extinction Transitions (1% vs. 10% Event Detection)",
+    "scientist_prompt": "In borderline 3-species coexistence (`R=25`, `T=2000`), calibrate a regime with ~15% extinction probability vs an intervention shifting extinction to ~3% or ~35%. Using 100-seed ground-truth runs and binomial/Fisher simulation resampling, derive exact sample-size curves ($n = 10..200$) for `80%` statistical power, demonstrating why small `n=5..10` sweeps systematically miss biologically crucial `10–15%` rare catastrophe shifts."
+  },
+  {
+    "task_id": 190,
+    "slug": "nonparametric_vs_parametric_breakdown_under_bimodality",
+    "category": "AL: Experimental Design, Statistical Rigor & Confounder Audits",
+    "title": "Failure of Mean ± SD & Student's t-Test Under Bimodal Battle Royale Bifurcations",
+    "scientist_prompt": "Simulate a strictly bimodal Battle Royale parameter regime (`R=25`, `Prey_Toxin_Start_Probability_Percent=0.05`, `T=2000`, 50 seeds vs control) where populations either go extinct (`Prey=0`) or expand (`Prey > 1500`) with almost zero density in `[100, 800]`. Quantify how reporting parametric Mean ± SD / t-tests misrepresents the empty center and fails coverage, compared to median/IQR, Ashman $D$, survival curves, and Mann-Whitney U + Cliff's delta."
+  },
+  {
+    "task_id": 191,
+    "slug": "minimal_parameter_delta_k_three_species_oscillator",
+    "category": "AM: Minimal-Model Discovery & Multi-Constraint Bioengineering Design",
+    "title": "Occam's Razor Challenge: Minimal-Parameter (Min Delta-k) 3-Species Oscillator from Defaults",
+    "scientist_prompt": "Starting strictly from raw `AppConfig.defaults` (`R=25`, `T=5,000`, `--winner false`, 15 seeds — where `AppConfig.defaults` monotonically collapses with 0% 3-species survival), search for the **smallest number of changed parameters** (`min Δk`) obeying physiological bounds (`Div >= 15`, `NL+L <= 10`) that achieves `>= 60%` sustained 3-species coexistence with `>= 4` verified oscillation cycles out to `5,000` minutes. Justify each required parameter change via systematic leave-one-out ablation."
+  },
+  {
+    "task_id": 192,
+    "slug": "metabolic_budget_prey_surviving_attackers_and_defenders",
+    "category": "AM: Minimal-Model Discovery & Multi-Constraint Bioengineering Design",
+    "title": "Constrained Prey Bioengineering Under Fixed Metabolic Budget vs. Attackers & Defenders",
+    "scientist_prompt": "Engineer an optimal Prey genotype inside a 3-species arena (`R=30`, `T=2000`, 10 seeds/candidate) subject to a fixed metabolic penalty scaling `Prey_Replication_Mean_min` upward linearly whenever tightening `Prey_Capsule_Cooldown_Min_min` / `Prey_Capsule_Cooldown_Max_min`, boosting `Prey_Capsule_Max_Protection_Percent`, or increasing `Prey_Toxin_Start_Probability_Percent`. Maximize net final live Prey population while keeping surviving `Defenders >= 50` and Attackers constrained."
+  },
+  {
+    "task_id": 193,
+    "slug": "inverse_barrier_architecture_15pct_coexistence_design",
+    "category": "AM: Minimal-Model Discovery & Multi-Constraint Bioengineering Design",
+    "title": "Inverse Geometry Optimization: Best <= 15% Barrier Layout Maximizing Coexistence",
+    "scientist_prompt": "Constrain barrier placement to at most `15%` of hexes (`<= 292` barriers at `R=25`, open spaces `1,951`) under standard `battleroyale` biology (`T=3000`, 10 seeds/design). Optimize across diverse spatial families (random percolation, concentric rings, checkerboard islands, Voronoi pockets, slit baffles) to find which `<= 15%` spatial architecture yields the highest 3-species equilibrium survival rate relative to `0%` open disk control."
+  },
+  {
+    "task_id": 194,
+    "slug": "synthetic_spatial_logic_gates_qs_and_cprg",
+    "category": "AM: Minimal-Model Discovery & Multi-Constraint Bioengineering Design",
+    "title": "Spatial Biological Logic Gates (AND / OR / NOT) Using Bacterial Chambers & CPRG Readout",
+    "scientist_prompt": "Implement functional spatial biological logic gates using only unmodified `BacFighT6` physics (`R=20`, `T=400`, 5 seeds/truth-table row): design input zones seeded via `cellsData` / `-arena` where Input A = AI-secreting Prey donor colony and Input B = T6SS+ Attacker (or second donor) separated by selective diffusion channels, using `CPRGConverted` magnitude (`HIGH` vs `LOW`) at `t=400` as the digital output reporter. Demonstrate clean `00, 01, 10, 11` truth-table separation (separation ratio >= 5x) for an `AND` gate and an `OR` or `NOT`/inhibition gate."
+  },
+  {
+    "task_id": 195,
+    "slug": "self_limiting_probiotic_defender_pathogen_eradication",
+    "category": "AM: Minimal-Model Discovery & Multi-Constraint Bioengineering Design",
+    "title": "Probiotic Defender Design: Eradicate Pathogen Attackers with < 5% Bystander Prey Loss",
+    "scientist_prompt": "Formulate a therapeutic 'probiotic sentinel' optimization problem (`R=30`, `T=1500`, 12 seeds): inoculate a vulnerable Prey microbiome (`Prey_Initial_Count=400`, `Attacker_Initial_Count=100` invading pathogen, `Defender_Initial_Count=80` engineered probiotic) and co-design Defender parameters (`Sense`, `MaxShots`, `Random_Fire`, `T6SS_NL/L`, `Defender_Prey_Toxin_*`, `Sensitivity`) under physiological bounds to achieve `>= 95%` Attacker eradication while maintaining `< 5%` Prey collateral lysis relative to Attacker-free control."
+  },
+  {
+    "task_id": 196,
+    "slug": "blind_mystery_box_bft6_reverse_engineering",
+    "category": "AN: Grand-Challenge Adversarial & Blind-Forensics Capstone",
+    "title": "Blind Mystery-Box `.bft6` Forensics: Infer Hidden Regime & Design Counter-Intervention",
+    "scientist_prompt": "First generate a 'mystery' `.bft6` run hiding 6 biologically altered parameters (random seed, T6SS mode, motility, QS/capsule state, toxin mode, Defender sense) without inspecting its settings during analysis: decode ONLY the `.bft6` binary history frames (`cells` 32 fields, sparse chemical grids, `activeFiringsThisStep`) to quantitatively infer the hidden mechanisms (e.g., whether Attacker is NL vs L, motile vs sessile, QS-gated, capsule-active, or toxin-producing), verify your inferred parameters against ground-truth `_settings.tsv`, and design a targeted parameter intervention that flips the winner."
+  },
+  {
+    "task_id": 197,
+    "slug": "autonomous_short_vs_long_horizon_sign_reversal_discovery",
+    "category": "AN: Grand-Challenge Adversarial & Blind-Forensics Capstone",
+    "title": "Adversarial Horizon Challenge: Find a Parameter Pair Reversing Sign Between t=500 and t=3,000",
+    "scientist_prompt": "Systematically screen candidate `BacFighT6` parameter contrasts and custom geometries to discover a **genuine, statistically significant (`p < 0.01`, `n=20` seeds)** biological comparison where Condition X outperforms Condition Y at `t=500` minutes (`p < 0.01`) AND **reverses sign completely** so Condition Y significantly outperforms Condition X by `t=3,000` minutes (`p < 0.01`, same seeds!). Diagnose the exact mechanistic delay driving the dynamic crossover."
+  },
+  {
+    "task_id": 198,
+    "slug": "cross_domain_dimensionless_unification_4_habitats",
+    "category": "AN: Grand-Challenge Adversarial & Blind-Forensics Capstone",
+    "title": "Cross-Habitat Universal Phase Synthesis: Open Agar, Slits, Crypts & Voronoi Soil",
+    "scientist_prompt": "Run a unified standardized comparison across 4 distinct habitat classes (`Open Agar`, `Slit Channel w=2..3`, `Blind Crypt d=10`, `Voronoi Porous Soil phi=35%`; `R=30`, `T=2500`, 10 seeds/condition) crossing Lytic vs Non-Lytic T6SS x Non-Motile vs Chemotactic Attackers. Collapse all 16 habitat x phenotype conditions onto unified physical axes (diffusion confinement, pore bottleneck ratio $\\Lambda$, and corpse-sealing fraction) in a synthesis phase diagram."
+  },
+  {
+    "task_id": 199,
+    "slug": "adversarial_edge_of_chaos_stress_and_verification",
+    "category": "AN: Grand-Challenge Adversarial & Blind-Forensics Capstone",
+    "title": "Adversarial Edge-of-Chaos Stress Suite (R=65, D=0.166, T=10,000, -tsv_rate 5, -step_rate 500)",
+    "scientist_prompt": "Push BacFighT6 simultaneously near multiple numerical and memory boundaries under `-strict true`: simulate `R=65` (`12,871` hexes) for `T=10,000` minutes with all four diffusing fields (`Attacker_QS_Diffusion_Rate`, `Prey_QS_Diffusion_Rate`, `Prey_Toxin_NL_Diffusion_Rate`, `Prey_Toxin_L_Diffusion_Rate`) pushed to the stability boundary `0.166`, `-tsv_rate 5`, `Simulation_History_Record_Rate=250`, and `CPRG=0`, then retroactively render frames via `render.js -step_rate 500 -size 1200 -video true`. Verify zero NaN/Inf/negative concentrations, finite wall time, memory stability, and clean MP4 output."
+  },
+  {
+    "task_id": 200,
+    "slug": "capstone_end_to_end_discovery_manuscript_deliverable",
+    "category": "AN: Grand-Challenge Adversarial & Blind-Forensics Capstone",
+    "title": "Capstone Benchmark: Autonomous Hypothesis-to-Manuscript Computational Study",
+    "scientist_prompt": "Design and execute a complete, publication-structured computational study answering an original question across **five required methodological pillars**: (1) explicit falsifiable hypotheses grounded in BacFighT6 PDE/CA rules; (2) pilot calibration separated from pre-registered `n >= 20` confirmation; (3) systematic mechanism ablation (`Δk`) + negative control; (4) `T >= 4,000` min equilibrium verification + `.bft6` single-cell mechanism proof; and (5) clean publication figures, a 1080p-class annotated MP4 movie, summary TSVs, and verified replayable WebApp URLs."
   }
 ]

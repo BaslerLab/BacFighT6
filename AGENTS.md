@@ -16,13 +16,13 @@ Both the browser WebApp and the headless CLI share the exact same physics engine
 | `config.js` | Master parameter dictionary (`AppConfig.defaults`), 10 preset configurations (`baselineOverrides`, `presetLogic`), and UI colors |
 | `script.js` | Complete cellular automaton, T6SS physics, QS/toxin PDE diffusion grids, RNG (`seedrandom`), and export generators |
 | `headless.js` | Headless Node.js runner wrapping `config.js` + `script.js` (`--worker` IPC mode supported) |
-| `optimized_functions.js` | Legacy hook/audit file (Phases 1–9 accelerations are merged directly into `script.js`; `-optimized true` remains default) |
+| `optimized_functions.js` | Optional CLI override hook & V8 optimization/failed-experiment notes (`-optimized true` default; core accelerations are built into `script.js`) |
 | `canvas_bridge.js` | Skia `@napi-rs/canvas` + `ffmpeg` streaming video/PNG adapter (only loaded when PNG/video export is active) |
 | `render.js` | Offline `.bft6` history renderer (exports PNG sequences or MP4 videos from saved `.bft6` files) |
 | `run_parallel.js` | Built-in multi-worker parallel batch CLI orchestrator |
 | `env_check.js` | Zero-dependency prerequisite checker for Node.js >= 18, `@napi-rs/canvas`, and `ffmpeg` (`FFMPEG_PATH` / `--strict`) |
 | `universal_summary.py` | Recursive summarizer scanning output trees of `*_report.txt` files into summary TSVs |
-| `benchmarks/` | 100-task Agentic Scientist Benchmark (`README.md`, `bacfight6_100_scientist_tasks.md`, `tasks_manifest.json`) |
+| `benchmarks/` | 200-task Agentic Scientist Benchmark (`README.md`, `bacfight6_200_scientist_tasks.md`, `tasks_manifest.json`) |
 | `examples/` | Sample exported WebApp settings (`battle_royale_settings_v10.tsv`) and arena (`battle_royale_arena_layout_v10.tsv`) |
 
 ---
@@ -74,7 +74,7 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 - `-output <dir>`: Output folder (created automatically; default `.`)
 - `-prefix <name>`: Custom output file prefix (replaces `[YYMMDDHHMMSS]_[PID]`)
 - `-winner <true|false>`: Stop early if `<= 1` live strain remains (default `false`)
-- `-optimized <true|false>`: Also append `optimized_functions.js` hook file (default `true`; main optimizations are already built into `script.js`)
+- `-optimized <true|false>`: Load optional CLI override hook `optimized_functions.js` (default `true`; core accelerations are built into `script.js`)
 - `-settings <file.tsv>`: Load exported WebApp `_settings.tsv` before applying CLI URL overrides (`*_Initial_Count` values in `_settings.tsv` are preserved)
 - `-arena <file.tsv>`: Load exact cell/barrier hex placements (`q\tr\ttype`)
 - `-params_file <file.txt>`: Load URL parameter string from a file (avoids shell length/quoting limits)
@@ -136,7 +136,7 @@ q	r	type
 
 ### Recipe 2: Parameter Order, Defaults & Validation
 - **Left-to-Right Override Rule:** Both Browser WebApp and CLI load `-settings` / `settingsFileURL` **first**, then apply scalar URL parameters left-to-right (`preset=...` before overrides), and finally apply `arenaFileURL` followed by `cellsData` after all scalar/radius settings are in place. Put `preset=...` and `Simulation_Seed=...` before parameter overrides.
-- **Seed Compatibility:** Non-periodic string seeds (`"42"`, `"1"`, `"101"`, `"A"`) keep 100% bit-exact v10/v11 trajectories; periodic string seeds (`"11"`, `"111"`, `"22"`, `"4242"`) are NUL-terminated to prevent RC4 key schedule collisions.
+- **Seed Handling:** Non-periodic string seeds (`"42"`, `"1"`, `"101"`, `"A"`) pass directly to `seedrandom`; periodic string seeds (`"11"`, `"111"`, `"22"`, `"4242"`) are NUL-terminated to prevent RC4 key schedule collisions.
 - **CLI History / Export Behavior:** In `headless.js`, `.bft6` saving is OFF by default unless `Full_State_History_Enabled=true` OR `Simulation_History_Record_Rate` is explicitly passed; pass `Full_State_History_Enabled=false` alongside `Simulation_History_Record_Rate=N` for sparse video/TSV cadence without generating `.bft6`. Per-step `Arena_State_Export_Enabled` is a CLI no-op (use `-export_final_arena true` or `Full_State_History_Enabled=true` instead). Pass `-tsv_rate 1` (or `Data_Table_Record_Rate=1`) to keep 1-minute rows in `_data_table.tsv` even when `Simulation_History_Record_Rate > 1`.
 - **Runtime Validation (`validateSimulationConfig`):** Invalid physics/grid values (`Arena_Radius < 1`, `Simulation_Duration_Minutes <= 0`, `Diffusion_Rate > 0.166`, unknown `preset=`) or missing `-settings`/`-arena`/`-params_file` files throw fatal errors immediately. Misspelled parameter keys (URL or `-settings` TSV, with closest-match hint) and soft physiological guideline violations (including capacity overflow, non-positive `Base_Lysis_Delay_min`, single-hit lethal bypass in `Prey_Toxin_Trigger_Mode=attacker`, and `Prey_Toxin_QS_Derepression_Midpoint_K < 0` in `qs` mode) log `[Warning]` by default and become fatal under `-strict true`.
 

@@ -6,7 +6,7 @@
 
 > **Interactive WebApp & Bit-Identical CLI in One Repository:**
 > - **Browser WebApp (GitHub Pages):** [**🚀 Launch Live Battle Royale Demo**](https://baslerlab.github.io/BacFighT6/index.html?preset=battleroyale) (served directly from `index.html`, `config.js`, `script.js`, and `libs/`).
-> - **Headless CLI Engine (`headless.js`, `render.js`, `run_parallel.js`):** Executes the **exact same `config.js` and `script.js`** in Node.js with **100% bit-for-bit deterministic parity** (verified across 400,000-step Battle Royale SHA-256 benchmarks) and website-identical PNG / MP4 rendering. See **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** below.
+> - **Headless CLI Engine (`headless.js`, `render.js`, `run_parallel.js`):** Executes the **exact same `config.js` and `script.js`** in Node.js with **100% bit-for-bit deterministic parity** with the browser engine and identical PNG / MP4 rendering. See **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** below.
 > - **For AI Coding Agents (Claude Code, Cursor, Gemini CLI, Codex, Antigravity):** See **[`AGENTS.md`](./AGENTS.md)** (and [`CLAUDE.md`](./CLAUDE.md) / [`skills/bacfight6/SKILL.md`](./skills/bacfight6/SKILL.md)) for instant installation, complete `config.js` parameter tables, physical bounds, `-arena` TSV recipes, and worker IPC usage—no need to read `script.js`.
 
 **Inspired by:**
@@ -812,8 +812,8 @@ Example prompts you can give your coding agent after pointing it at `https://git
 
 *(Optional portable skill: copy `skills/bacfight6/` into `~/.claude/skills/` or `.agents/skills/` to let your agent bootstrap and run BacFighT6 from any working directory.)*
 
-**100-Task Agentic Scientist Benchmark ([`benchmarks/`](./benchmarks/README.md)):**
-To evaluate how well AI coding agents translate real biological questions into simulations, parameters, custom spatial arenas, and analyses without editing engine code, the repository includes a curated **100-task benchmark** across 20 scientific categories ([`benchmarks/bacfight6_100_scientist_tasks.md`](./benchmarks/bacfight6_100_scientist_tasks.md) and [`benchmarks/tasks_manifest.json`](./benchmarks/tasks_manifest.json)).
+**200-Task Agentic Scientist Benchmark ([`benchmarks/`](./benchmarks/README.md)):**
+To evaluate how well AI coding agents translate real biological questions into simulations, parameters, custom spatial arenas, and analyses without editing engine code, the repository includes a curated **200-task benchmark** across 40 scientific categories (`A`–`AN`, covering 100% of biological/simulation parameters: [`benchmarks/bacfight6_200_scientist_tasks.md`](./benchmarks/bacfight6_200_scientist_tasks.md) and [`benchmarks/tasks_manifest.json`](./benchmarks/tasks_manifest.json)).
 
 ### 11.3. Single-Run Headless Simulation (`headless.js`)
 
@@ -826,7 +826,7 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 | `-output` | `<dir>` | Output directory (created automatically; default `.`) |
 | `-prefix` | `<name>` | Custom filename prefix (default `[YYMMDDHHMMSS]_[PID]`) |
 | `-winner` | `true\|false` | Stop early once <= 1 live cell type remains (default `false`) |
-| `-optimized` | `true\|false` | Append `optimized_functions.js` hook file (default `true`; main speedups are built into `script.js`) |
+| `-optimized` | `true\|false` | Optional CLI function-override hook file (`optimized_functions.js`, default `true`; core accelerations are built into `script.js`) |
 | `-settings` | `<file.tsv>` | Load WebApp `_settings.tsv` before applying CLI URL parameter overrides |
 | `-arena` | `<file.tsv>` | Load custom hex layout (`q\tr\ttype`: `attacker`, `prey`, `defender`, `barrier`) |
 | `-params_file` | `<file.txt>` | Load URL parameter string from a file |

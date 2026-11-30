@@ -197,6 +197,7 @@
 // with .getByCoords(q, r), we eliminated string allocations in the hot loops.
 // This reduced the baseline from 33.4s down to 28.2s (a ~15% speedup).
 // Merged directly into script.js!
+// ============================================================================
 
 // ============================================================================
 // PHASE 6: Optimization 2 (Flattened Vector Math)
@@ -207,6 +208,7 @@
 // allocations. This yielded a small 400ms speedup (28.2s -> 27.8s) because the engine 
 // already used a neighborCache for 99% of its lookups, but it's still a net positive.
 // Merged directly into script.js!
+// ============================================================================
 
 // ============================================================================
 // PHASE 7: Optimization 3 (TypedArray Alive-Checks)
@@ -220,6 +222,7 @@
 // degraded performance (27.8s -> 29.5s). Furthermore, keeping the aliveGrid 
 // synchronized perfectly with cells moving (pendingMovements) proved too brittle 
 // and destroyed the RNG determinism. Optimization abandoned.
+// ============================================================================
 
 // ============================================================================
 // PHASE 8: Bit-Exact Engine & CLI Optimization Pass (Nov 2026)
@@ -278,4 +281,3 @@
 //    by default with `--optimized`) eliminating per-job Node startup/VM/JIT
 //    overhead across high-volume seed sweeps.
 // ============================================================================
-
