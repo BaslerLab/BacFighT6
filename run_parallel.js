@@ -1,4 +1,4 @@
-// BacFighT6 Parallel Batch Runner - ver. 11 (29.11.2026)
+// BacFighT6 Parallel Batch Runner - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
@@ -25,11 +25,51 @@ let IMAGES_FLAG = null;
 let IMAGE_SIZE_FLAG = null;
 let VIDEO_FLAG = null;
 let FPS_FLAG = null;
+let PREFIX_FLAG = null;
+let VPRESET_FLAG = null;
+let CRF_FLAG = null;
+let VTHREADS_FLAG = null;
+let WEBAPP_URL_FLAG = null;
+let STRICT_FLAG = null;
+let TSV_RATE_FLAG = null;
+let EXPORT_FINAL_ARENA_FLAG = null;
+
+function printHelp() {
+    console.log([
+        'BacFighT6 Parallel Batch Runner (ver. 11.01 - 30.11.2026)',
+        'Usage: node run_parallel.js [OPTIONS]',
+        'Options:',
+        '  --workers <N>              Parallel worker count (default 8)',
+        '  --iterations <N>           Total replicate seeds to run (default 100)',
+        '  --startseed <N>            Starting numeric seed (default 1)',
+        '  --outdir <dir>             Output directory',
+        '  --params "URL_Params"      Shared parameter string (do NOT include Simulation_Seed)',
+        '  --winner <true|false>      Stop early when <= 1 strain survives (default true)',
+        '  --summarize <true|false>   Generate batch_summary_<TS>.tsv on completion (default true)',
+        '  --optimized <true|false>   Use optimized mode (default true)',
+        '  --persistent <true|false>  Use persistent --worker IPC pool (default true)',
+        '  --settings <file.tsv>      Load WebApp settings TSV',
+        '  --arena <file_{seed}.tsv>  Load arena TSV (supports {seed} placeholder)',
+        '  --prefix <name>            Filename prefix (supports {seed}; default appends _seed<N>)',
+        '  --tsv_rate <N>             Record _data_table.tsv rows every N steps',
+        '  --export_final_arena <true|file>  Export final live/barrier hex layout TSV',
+        '  --strict <true|false>      Treat config warnings as fatal errors',
+        '  --images <true|false>      Save PNG frames',
+        '  --imagesize <px>           Image/video resolution in px',
+        '  --video <true|false>       Encode MP4 videos',
+        '  --fps <N>                  Video FPS',
+        '  --vpreset <preset>         ffmpeg x264 preset',
+        '  --crf <N>                  ffmpeg CRF quality',
+        '  --vthreads <N>             ffmpeg thread count',
+        '  --webapp_url <url>         Base WebApp URL for _webapp_link.txt'
+    ].join('\n'));
+}
 
 // --- Command-Line Argument Parser ---
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--workers' && args[i+1]) WORKERS = parseInt(args[++i], 10);
+    if (args[i] === '-h' || args[i] === '--help') { printHelp(); process.exit(0); }
+    else if (args[i] === '--workers' && args[i+1]) WORKERS = parseInt(args[++i], 10);
     else if (args[i] === '--iterations' && args[i+1]) TOTAL_ITERATIONS = parseInt(args[++i], 10);
     else if (args[i] === '--outdir' && args[i+1]) OUTPUT_DIR = args[++i];
     else if (args[i] === '--params' && args[i+1]) { URL_PARAMS = args[++i]; hasExplicitParams = true; }
@@ -44,10 +84,41 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === '--imagesize' && args[i+1]) IMAGE_SIZE_FLAG = args[++i];
     else if (args[i] === '--video' && args[i+1]) VIDEO_FLAG = args[++i];
     else if (args[i] === '--fps' && args[i+1]) FPS_FLAG = args[++i];
+    else if (args[i] === '--prefix' && args[i+1]) PREFIX_FLAG = args[++i];
+    else if (args[i] === '--vpreset' && args[i+1]) VPRESET_FLAG = args[++i];
+    else if (args[i] === '--crf' && args[i+1]) CRF_FLAG = args[++i];
+    else if (args[i] === '--vthreads' && args[i+1]) VTHREADS_FLAG = args[++i];
+    else if (args[i] === '--webapp_url' && args[i+1]) WEBAPP_URL_FLAG = args[++i];
+    else if (args[i] === '--strict' && args[i+1]) STRICT_FLAG = args[++i];
+    else if (args[i] === '--tsv_rate' && args[i+1]) TSV_RATE_FLAG = args[++i];
+    else if (args[i] === '--export_final_arena' && args[i+1]) EXPORT_FINAL_ARENA_FLAG = args[++i];
 }
 
 if (SETTINGS_FILE && !hasExplicitParams) {
     URL_PARAMS = "";
+}
+
+OUTPUT_DIR = path.resolve(process.cwd(), OUTPUT_DIR);
+if (SETTINGS_FILE) SETTINGS_FILE = path.resolve(process.cwd(), SETTINGS_FILE);
+if (ARENA_FILE) ARENA_FILE = path.resolve(process.cwd(), ARENA_FILE);
+if (EXPORT_FINAL_ARENA_FLAG !== null) {
+    const expNorm = String(EXPORT_FINAL_ARENA_FLAG).trim().toLowerCase();
+    if (expNorm === '' || expNorm === 'false' || expNorm === '0' || expNorm === 'null') {
+        EXPORT_FINAL_ARENA_FLAG = null;
+    } else if (expNorm !== 'true') {
+        EXPORT_FINAL_ARENA_FLAG = path.resolve(process.cwd(), EXPORT_FINAL_ARENA_FLAG);
+    }
+}
+
+// Sanitize --params: strip Simulation_Seed so --startseed always wins regardless of parameter order
+if (URL_PARAMS) {
+    const cleanedRaw = URL_PARAMS.startsWith('?') ? URL_PARAMS.slice(1) : URL_PARAMS;
+    const parsedParams = new URLSearchParams(cleanedRaw);
+    if (parsedParams.has('Simulation_Seed')) {
+        console.warn(`[Warning] Ignoring Simulation_Seed=${parsedParams.get('Simulation_Seed')} inside --params; using --startseed sequence starting at ${START_SEED}.`);
+        parsedParams.delete('Simulation_Seed');
+    }
+    URL_PARAMS = parsedParams.toString();
 }
 
 if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
@@ -69,9 +140,14 @@ const workersState = Array.from({ length: WORKERS }, (_, i) => ({
 
 const usePersistentPool = PERSISTENT_FLAG.toLowerCase() !== 'false' && OPTIMIZED_FLAG.toLowerCase() !== 'false';
 const activeWorkerChildren = new Set();
+const IS_TTY = Boolean(process.stdout.isTTY);
 
-console.clear();
-const dashboardInterval = setInterval(renderDashboard, 1000);
+if (IS_TTY) {
+    console.clear();
+} else {
+    console.log(`BacFighT6 Parallel Batch | workers=${WORKERS} | iterations=${TOTAL_ITERATIONS} | startseed=${START_SEED} | winner=${WINNER_FLAG} | outdir=${OUTPUT_DIR}`);
+}
+const dashboardInterval = IS_TTY ? setInterval(renderDashboard, 1000) : null;
 
 for (let w = 1; w <= WORKERS; w++) {
     startWorker(w);
@@ -79,6 +155,7 @@ for (let w = 1; w <= WORKERS; w++) {
 
 // --- The Live Terminal UI ---
 function renderDashboard() {
+    if (!IS_TTY) return;
     readline.cursorTo(process.stdout, 0, 0);
     readline.clearScreenDown(process.stdout);
 
@@ -142,20 +219,20 @@ function summarizeBatch(targetDir) {
             let seed = "N/A", settings = "N/A", totalSteps = "N/A", winnerDecidedStep = "N/A", calcTime = "N/A";
             let attackers = "N/A", prey = "N/A", defenders = "N/A", winner = "N/A";
 
-            const winnerMatch = content.match(/Outcome:\s*(.+)/);
+            const winnerMatch = content.match(/Outcome:[ \t]*(\S[^\r\n]*)/);
             if (winnerMatch) winner = winnerMatch[1].trim();
 
-            const settingsMatch = content.match(/Settings:\s*(.+)/);
+            const settingsMatch = content.match(/Settings:[ \t]*(\S[^\r\n]*)/);
             if (settingsMatch) settings = settingsMatch[1].trim();
 
-            const seedMatch = content.match(/Seed:\s*(.+)/);
+            const seedMatch = content.match(/Seed:[ \t]*(\S[^\r\n]*)/);
             if (seedMatch) seed = seedMatch[1].trim();
 
-            const iterMatch = content.match(/Duration:\s*(\d+)\s*minutes/);
+            const iterMatch = content.match(/Duration:[ \t]*(\d+)[ \t]*minutes/);
             if (iterMatch) totalSteps = iterMatch[1].trim();
-            const iterMatch2 = content.match(/Winner decided:\s*(\d+)\s*minutes/);
+            const iterMatch2 = content.match(/Winner decided:[ \t]*(\d+)[ \t]*minutes/);
             if (iterMatch2) winnerDecidedStep = iterMatch2[1].trim();
-            const calcMatch = content.match(/Calculation Time(?:\s*\(s\))?:\s*(.+)/);
+            const calcMatch = content.match(/Calculation Time(?:[ \t]*\(s\))?:[ \t]*(\S[^\r\n]*)/);
             if (calcMatch) calcTime = calcMatch[1].trim();
 
             const popMatch = content.match(/Remaining - Attackers:\s*([\d,]+);\s*Prey:\s*([\d,]+);\s*Defenders:\s*([\d,]+)/);
@@ -183,7 +260,7 @@ function summarizeBatch(targetDir) {
 // --- The Worker Logic ---
 function buildJobArgv(currentSeed) {
     const fullParams = URL_PARAMS
-        ? `Simulation_Seed=${currentSeed}&${URL_PARAMS}`
+        ? `${URL_PARAMS}&Simulation_Seed=${currentSeed}`
         : `Simulation_Seed=${currentSeed}`;
 
     const jobArgs = [
@@ -192,11 +269,26 @@ function buildJobArgv(currentSeed) {
         '-optimized', OPTIMIZED_FLAG
     ];
     if (SETTINGS_FILE) jobArgs.push('-settings', SETTINGS_FILE);
-    if (ARENA_FILE) jobArgs.push('-arena', ARENA_FILE);
+    if (ARENA_FILE) jobArgs.push('-arena', ARENA_FILE.replace(/\{seed\}/g, String(currentSeed)));
+    if (PREFIX_FLAG !== null) {
+        const resolvedPrefix = PREFIX_FLAG.includes('{seed}')
+            ? PREFIX_FLAG.replace(/\{seed\}/g, String(currentSeed))
+            : `${PREFIX_FLAG}_seed${currentSeed}`;
+        jobArgs.push('-prefix', resolvedPrefix);
+    }
     if (IMAGES_FLAG !== null) jobArgs.push('-images', IMAGES_FLAG);
     if (IMAGE_SIZE_FLAG !== null) jobArgs.push('-imagesize', IMAGE_SIZE_FLAG);
     if (VIDEO_FLAG !== null) jobArgs.push('-video', VIDEO_FLAG);
     if (FPS_FLAG !== null) jobArgs.push('-fps', FPS_FLAG);
+    if (VPRESET_FLAG !== null) jobArgs.push('-vpreset', VPRESET_FLAG);
+    if (CRF_FLAG !== null) jobArgs.push('-crf', CRF_FLAG);
+    if (VTHREADS_FLAG !== null) jobArgs.push('-vthreads', VTHREADS_FLAG);
+    if (WEBAPP_URL_FLAG !== null) jobArgs.push('-webapp_url', WEBAPP_URL_FLAG);
+    if (STRICT_FLAG !== null) jobArgs.push('-strict', STRICT_FLAG);
+    if (TSV_RATE_FLAG !== null) jobArgs.push('-tsv_rate', TSV_RATE_FLAG);
+    if (EXPORT_FINAL_ARENA_FLAG !== null) {
+        jobArgs.push('-export_final_arena', EXPORT_FINAL_ARENA_FLAG.replace(/\{seed\}/g, String(currentSeed)));
+    }
     jobArgs.push(fullParams);
     return jobArgs;
 }
@@ -319,6 +411,9 @@ async function startWorker(workerId) {
         }
 
         workersState[wIndex].lastOutcome = outcomeMsg;
+        if (!IS_TTY) {
+            console.log(`[${completedSimulations}/${TOTAL_ITERATIONS}] Seed ${currentSeed} -> ${outcomeMsg}`);
+        }
     }
 
     if (persistentChild) {
@@ -338,7 +433,7 @@ async function startWorker(workerId) {
         for (const ch of activeWorkerChildren) {
             try { ch.kill(); } catch (_) {}
         }
-        clearInterval(dashboardInterval);
+        if (dashboardInterval) clearInterval(dashboardInterval);
         renderDashboard();
 
         if (failedSimulations > 0) {

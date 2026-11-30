@@ -1,4 +1,4 @@
-// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11 (29.11.2026)
+// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Copyright (c) 2025-2026 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
@@ -1715,6 +1715,12 @@
 				params.append(paramName, currentValue);
 			}
 		}
+		if (simState && simState.config &&
+			simState.config.dataTableRecordRate !== null &&
+			simState.config.dataTableRecordRate !== undefined &&
+			simState.config.dataTableRecordRate !== simState.config.historyRecordRate) {
+			params.append('Data_Table_Record_Rate', simState.config.dataTableRecordRate);
+		}
 
 		// 3. Generate the Full URL
 		const fullUrl = `${baseUrl}?${params.toString()}`;
@@ -1806,8 +1812,14 @@
 			return;
 		}
 
-		// Extract exact RC4 state using seedrandom so draw sequence is 100% bit-for-bit identical
-		const st = new Math.seedrandom(seed, { state: true }).state();
+		// Extract exact RC4 state using seedrandom so draw sequence is 100% bit-for-bit identical.
+		// Append NUL only for periodic strings of length 2..256 to eliminate cyclic RC4 key collisions
+		// ("11" == "1", "4242" == "42") while keeping all non-periodic seeds bit-identical.
+		let seedKey = seed;
+		if (typeof seed === 'string' && seed.length > 1 && seed.length <= 256 && (seed + seed).indexOf(seed, 1) < seed.length) {
+			seedKey = seed + '\0';
+		}
+		const st = new Math.seedrandom(seedKey, { state: true }).state();
 		const S = new Uint8Array(256);
 		for (let k = 0; k < 256; k++) S[k] = st.S[k];
 		let i = st.i;
@@ -2714,6 +2726,22 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 		
 		const historyRecordRateInput = document.getElementById('historyRecordRateInput');
 		simState.config.historyRecordRate = historyRecordRateInput ? (parseInt(historyRecordRateInput.value, 10) || 1) : 1;
+		const urlParamsForRates = (typeof window !== 'undefined' && window.location && window.location.search)
+			? new URLSearchParams(window.location.search)
+			: null;
+		const urlTsvRateRaw = urlParamsForRates ? urlParamsForRates.get('Data_Table_Record_Rate') : null;
+		const cliTsvRate = globalThis.__cliTsvRateFlag;
+		let parsedTsvRate = null;
+		if (cliTsvRate !== undefined && cliTsvRate !== null && !Number.isNaN(parseInt(cliTsvRate, 10)) && parseInt(cliTsvRate, 10) >= 1) {
+			parsedTsvRate = parseInt(cliTsvRate, 10);
+		} else if (urlTsvRateRaw !== null) {
+			const v = parseInt(urlTsvRateRaw, 10);
+			if (!Number.isNaN(v) && v >= 1) parsedTsvRate = v;
+		} else if (globalThis.__settingsDataTableRecordRate !== undefined && globalThis.__settingsDataTableRecordRate !== null) {
+			const v = parseInt(globalThis.__settingsDataTableRecordRate, 10);
+			if (!Number.isNaN(v) && v >= 1) parsedTsvRate = v;
+		}
+		simState.config.dataTableRecordRate = parsedTsvRate;
 
 		updatePercentFullDisplay(); 
 
@@ -2865,13 +2893,17 @@ function calculateAndSetCellCountsByPercentage(fillPercent, attPercent, defPerce
 		const availableSpaces = simState.totalArenaSpaces;
 
 		if (totalRequested > availableSpaces && totalRequested > 0) {
+			const reqAtt = numAttackersToPlace;
+			const reqPrey = numPreyToPlace;
+			const reqDef = numDefendersToPlace;
 			const attackerRatio = numAttackersToPlace / totalRequested;
 			const preyRatio = numPreyToPlace / totalRequested;
 			
 			numAttackersToPlace = Math.round(availableSpaces * attackerRatio);
 			numPreyToPlace = Math.round(availableSpaces * preyRatio);
 			numDefendersToPlace = availableSpaces - numAttackersToPlace - numPreyToPlace;
-			if (numDefendersToPlace < 0) numDefendersToPlace = 0; 
+			if (numDefendersToPlace < 0) numDefendersToPlace = 0;
+			console.warn(`[Warning] Requested initial cells (${totalRequested}: ${reqAtt}/${reqPrey}/${reqDef}) exceed arena capacity (${availableSpaces}). Proportionally rescaled to ${numAttackersToPlace}/${numPreyToPlace}/${numDefendersToPlace}.`);
 		} else if (totalRequested === 0) {
 			 numAttackersToPlace = 0;
 			 numPreyToPlace = 0;
@@ -5031,6 +5063,9 @@ function rehydrateOptimizedStep(inputObject) {
 let _sharedNextAiGrid = null;
 
 function updateAiGrid(currentAiGrid, qsConfig, allCellsMap, gridRadius, isToxin = false) {
+    if (!Number.isFinite(qsConfig.diffusionRate) || qsConfig.diffusionRate < 0 || qsConfig.diffusionRate > (1 / 6)) {
+        throw new Error(`Invalid Diffusion_Rate=${qsConfig.diffusionRate}: must be within [0, 0.166] (<= 1/6 on a 6-neighbor hex grid to maintain positivity).`);
+    }
     if ((qsConfig.diffusionRate <= 0 && qsConfig.degradationRate <= 0) || !currentAiGrid.hasNonZero || currentAiGrid.minQ > currentAiGrid.maxQ) {
         return currentAiGrid; // Skip calculations if there's nothing to diffuse/degrade
     }
@@ -6190,6 +6225,8 @@ function runSimulationStepCore() {
 		}
 
 		const isRecordStep = (simState.simulationStepCount % (simState.config.historyRecordRate || 1) === 0);
+		const effectiveTsvRate = simState.config.dataTableRecordRate || simState.config.historyRecordRate || 1;
+		const isDataTableStep = (simState.simulationStepCount % effectiveTsvRate === 0);
 		const stepAlreadyRecorded = simState.historicalData.length > 0 &&
 			simState.historicalData[simState.historicalData.length - 1].time === simState.simulationStepCount;
 
@@ -6241,8 +6278,10 @@ function runSimulationStepCore() {
 
 		const currentGridRadius = simState.config.hexGridActualRadius;
 
-		if (!stepAlreadyRecorded && isRecordStep) {
+		if (!stepAlreadyRecorded && isDataTableStep) {
 			stepCountActiveCellsIntoHistorical(simState.cells, currentGridRadius);
+		}
+		if (!stepAlreadyRecorded && isRecordStep) {
 			if (simState.saveImagesEnabled) {
 				captureArenaImage();
 			}
@@ -6993,6 +7032,11 @@ async function runSimulationStep() {
 		settingsContent += `Simulation_Step_Delay_ms\t${simState.config.simulationControl.simulationSpeedMs}\n`;
 		settingsContent += `Simulation_Render_Rate_every_N_steps\t${simState.config.simulationControl.renderRate}\n`; 
 		settingsContent += `Simulation_History_Record_Rate\t${simState.config.historyRecordRate}\n`;
+		if (simState.config.dataTableRecordRate !== null &&
+			simState.config.dataTableRecordRate !== undefined &&
+			simState.config.dataTableRecordRate !== simState.config.historyRecordRate) {
+			settingsContent += `Data_Table_Record_Rate\t${simState.config.dataTableRecordRate}\n`;
+		}
 		settingsContent += `Simulation_Seed\t${simulationSeedInput.value}\n`; 
 
 		settingsContent += `Arena_State_Export_Enabled\t${simState.saveArenaStatesEnabled}\n`;
@@ -8444,18 +8488,21 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 		simulationErrorDisplay.textContent = `Arena from step ${stepNumber} loaded into Manual Placement mode.`;
 		simulationErrorDisplay.classList.remove('hidden');
 		simulationErrorDisplay.style.color = 'green';
-		setTimeout(() => {
-			simulationErrorDisplay.classList.add('hidden');
-			simulationErrorDisplay.style.color = 'red'; // Reset color for actual errors
-		}, 4000);
+		if (!globalThis.__HEADLESS_CLI__) {
+			setTimeout(() => {
+				simulationErrorDisplay.classList.add('hidden');
+				simulationErrorDisplay.style.color = 'red'; // Reset color for actual errors
+			}, 4000);
+		}
 	}
 	
 	function importSettingsFromTSV(fileContent) {
+		const importedKeys = new Set();
 		if (typeof parameterToElementIdMap === 'undefined') {
 			console.error("CRITICAL: parameterToElementIdMap is not defined for settings import.");
 			simulationErrorDisplay.textContent = "Error: Settings map not found.";
 			simulationErrorDisplay.classList.remove('hidden');
-			return; // Indicate failure or no action
+			return { importedKeys, settingsImportedCount: 0, failedParseCount: 0 }; // Indicate failure or no action
 		}
 
 		const lines = fileContent.split('\n');
@@ -8463,6 +8510,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 		let headerProcessed = false;
 		let settingsImportedCount = 0;
 		let failedParseCount = 0;
+		const unknownKeys = [];
 	    const importStatusDiv = document.getElementById('importStatusMessage');
 
 		// Clear previous messages and errors
@@ -8484,7 +8532,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 					simulationErrorDisplay.textContent = "Invalid settings TSV header. Expected 'Parameter\tValue'.";
 					simulationErrorDisplay.classList.remove('hidden');
 					console.error("Invalid TSV header for settings import. Found: ", trimmedLine);
-					return;
+					return { importedKeys, settingsImportedCount, failedParseCount };
 				}
 			}
 
@@ -8506,12 +8554,29 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 					}
 				}
 
+				if (paramName === "Data_Table_Record_Rate") {
+					const parsedRate = parseInt(valueFromFile, 10);
+					if (!Number.isNaN(parsedRate) && parsedRate >= 1) {
+						globalThis.__settingsDataTableRecordRate = parsedRate;
+						if (simState && simState.config) {
+							simState.config.dataTableRecordRate = parsedRate;
+						}
+						importedKeys.add(paramName);
+						settingsImportedCount++;
+					} else {
+						console.warn(`Import: Invalid value "${valueFromFile}" for parameter "${paramName}".`);
+						failedParseCount++;
+					}
+					continue;
+				}
+
 				const elementId = parameterToElementIdMap[paramName];
 
 				if (elementId) {
 					const element = document.getElementById(elementId);
 					if (element) {
 						updateInputElement(elementId, valueFromFile, true);
+						importedKeys.add(paramName);
 						settingsImportedCount++;
 						if (elementId === 'arenaGridRadiusInput') {
 							radiusPotentiallyChanged = true;
@@ -8522,6 +8587,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 					}
 				} else {
 					console.warn(`Import: Unknown parameter "${paramName}" in settings file.`);
+					unknownKeys.push(paramName);
 					failedParseCount++;
 				}
 			} else {
@@ -8533,7 +8599,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 		if (!headerProcessed && lines.filter(l => l.trim() && !l.startsWith("#")).length > 0) {
 			simulationErrorDisplay.textContent = "Settings TSV file seems to be missing the header or is empty.";
 			simulationErrorDisplay.classList.remove('hidden');
-			return;
+			return { importedKeys, settingsImportedCount, failedParseCount };
 		}
 
 		if (importStatusDiv && (settingsImportedCount > 0 || failedParseCount > 0)) {
@@ -8548,7 +8614,9 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 			importStatusDiv.textContent = message;
 			importStatusDiv.className = `text-xs text-center mt-2 ${messageColor}`;
 
-			setTimeout(() => { if (importStatusDiv) importStatusDiv.innerHTML = ''; }, 6000);
+			if (!globalThis.__HEADLESS_CLI__) {
+				setTimeout(() => { if (importStatusDiv) importStatusDiv.innerHTML = ''; }, 6000);
+			}
 		}
 	
 		if (settingsImportedCount > 0) {
@@ -8563,6 +8631,7 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 			simulationErrorDisplay.textContent = "No valid settings were found or applied from the file.";
 			simulationErrorDisplay.classList.remove('hidden');
 		}
+		return { importedKeys, settingsImportedCount, failedParseCount, unknownKeys };
 	}
 	
 	importSettingsButton.addEventListener('click', () => {
@@ -8601,7 +8670,9 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 			console.warn("Arena import attempted outside of manual setup mode.");
 			simulationErrorDisplay.textContent = "Arena import is only available during manual placement.";
 			simulationErrorDisplay.classList.remove('hidden');
-			setTimeout(() => simulationErrorDisplay.classList.add('hidden'), 3000);
+			if (!globalThis.__HEADLESS_CLI__) {
+				setTimeout(() => simulationErrorDisplay.classList.add('hidden'), 3000);
+			}
 			return;
 		}
 		console.log("Importing manual arena state...");
@@ -8680,7 +8751,9 @@ async function loadFullSimulationFromFile(fileInputData) { // can be File, Blob 
 			}
 			statusDiv.textContent = message;
 			statusDiv.className = `text-xs text-center mt-2 ${messageColor}`;
-			setTimeout(() => { if (statusDiv) statusDiv.innerHTML = ''; }, 6000);
+			if (!globalThis.__HEADLESS_CLI__) {
+				setTimeout(() => { if (statusDiv) statusDiv.innerHTML = ''; }, 6000);
+			}
 		}
 
 		drawGrid();
@@ -9183,7 +9256,9 @@ async function initializeSimulationCore() {
 			if (importStatusMessage) {
 				importStatusMessage.textContent = 'All settings have been reset to default values.';
 				importStatusMessage.className = 'text-xs text-center mt-2 text-green-600';
-				setTimeout(() => { if (importStatusMessage) importStatusMessage.innerHTML = ''; }, 4000);
+				if (!globalThis.__HEADLESS_CLI__) {
+					setTimeout(() => { if (importStatusMessage) importStatusMessage.innerHTML = ''; }, 4000);
+				}
 			}
 		});
 	}
@@ -9294,10 +9369,43 @@ async function initializeSimulationCore() {
         console.log("No sessionFileURL found, processing other URL parameters...");
         let configModifiedByUrl = false;
         let hasExplicitCellCounts = false;
-		
+        const unknownUrlKeys = [];
+        let unknownPresetName = null;
+        const knownMetaUrlKeys = new Set([
+            'preset', 'settingsFileURL', 'arenaFileURL', 'sessionFileURL', 'cellsData',
+            'Data_Table_Record_Rate', 'Video_Export_Enabled', 'Video_Export_FPS',
+            'Video_Export_Preset', 'Video_Export_CRF'
+        ]);
+
+        // Load settingsFileURL FIRST so explicit URL parameters override it identically in Browser and CLI
+        let unknownTsvKeys = [];
+        if (urlParams.has('settingsFileURL')) {
+            configModifiedByUrl = true;
+            const fileContent = await fetchFileContent(urlParams.get('settingsFileURL'), 'settingsFileURL', 'text');
+            if (fileContent) {
+                const importRes = importSettingsFromTSV(fileContent);
+                if (importRes && Array.isArray(importRes.unknownKeys)) {
+                    unknownTsvKeys = importRes.unknownKeys;
+                }
+                if (importRes && importRes.importedKeys) {
+                    for (const k of importRes.importedKeys) {
+                        if (k.includes('Initial_Count')) {
+                            hasExplicitCellCounts = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
         urlParams.forEach((value, key) => {
             if (key === 'preset') {
+                const group = String(value).toLowerCase();
+                if (!PRESET_OVERRIDES[group] && !AppConfig.presetLogic[group]) {
+                    unknownPresetName = value;
+                }
                 applyPresetByName(value);
+                hasExplicitCellCounts = false;
                 configModifiedByUrl = true;
             } else {
                 const elementId = parameterToElementIdMap[key];
@@ -9305,17 +9413,16 @@ async function initializeSimulationCore() {
                     updateInputElement(elementId, value, true);
                     configModifiedByUrl = true;
                     if (key.includes('Initial_Count')) hasExplicitCellCounts = true;
-                } else if (key === 'settingsFileURL' || key === 'arenaFileURL' || key === 'cellsData') {
-                     // These will be handled below to ensure order, but mark as modified
-                     configModifiedByUrl = true;
+                } else if (knownMetaUrlKeys.has(key)) {
+                    configModifiedByUrl = true;
+                } else {
+                    unknownUrlKeys.push(key);
                 }
             }
         });
 
-        if (urlParams.has('settingsFileURL')) {
-            const fileContent = await fetchFileContent(urlParams.get('settingsFileURL'), 'settingsFileURL', 'text');
-            if (fileContent) importSettingsFromTSV(fileContent);
-        }
+        globalThis.__lastUrlValidationInfo = { unknownUrlKeys, unknownPresetName, unknownTsvKeys };
+
         if (urlParams.has('arenaFileURL')) {
             const fileContent = await fetchFileContent(urlParams.get('arenaFileURL'), 'arenaFileURL', 'text');
             if (fileContent) {
@@ -9370,29 +9477,50 @@ async function initializeSimulationCore() {
             updateConfigFromUI(true);
 			simState.remainingCPRGSubstrate = simState.config.cprg.initialSubstrate;
 
-		if (simState.cells.size === 0) {
-				// Check if we should populate
-				const totalRequested = simState.config.attacker.initialCount + 
-									   simState.config.prey.initialCount + 
-									   simState.config.defender.initialCount;
-				
-				if (totalRequested > 0) {
-					// Apply the seed from the URL or the preset default
-					initializeSeededRNG(simulationSeedInput.value);
-					ensureDataStructuresSize();
-					populateCellsRandomly();
-					simState.isInitialized = true;
-				}
-			} else {
-				// Ensure custom arenas (arenaFileURL / cellsData) apply Simulation_Seed deterministically
-				initializeSeededRNG(simulationSeedInput.value);
-				reinitializeAllCellStates();
-				simState.isInitialized = true;
-			}
+            const preRadius = simState.config.hexGridActualRadius;
+            if (!Number.isInteger(preRadius) || preRadius < 1) {
+                if (!globalThis.__HEADLESS_CLI__ && simulationErrorDisplay) {
+                    simulationErrorDisplay.textContent = `Invalid Arena_Radius (${preRadius}): must be an integer >= 1.`;
+                    simulationErrorDisplay.classList.remove('hidden');
+                }
+            } else {
+                if (simState.cells.size === 0) {
+                    // Check if we should populate
+                    const totalRequested = simState.config.attacker.initialCount + 
+                                           simState.config.prey.initialCount + 
+                                           simState.config.defender.initialCount;
+                    
+                    if (totalRequested > 0) {
+                        // Apply the seed from the URL or the preset default
+                        initializeSeededRNG(simulationSeedInput.value);
+                        ensureDataStructuresSize();
+                        populateCellsRandomly();
+                        simState.isInitialized = true;
+                    }
+                } else {
+                    // Ensure custom arenas (arenaFileURL / cellsData) apply Simulation_Seed deterministically
+                    initializeSeededRNG(simulationSeedInput.value);
+                    reinitializeAllCellStates();
+                    simState.isInitialized = true;
+                }
 
-            drawGrid();
-            updateStats();
-            updateButtonStatesAndUI();
+                drawGrid();
+                updateStats();
+                updateButtonStatesAndUI();
+            }
+
+            if (!globalThis.__HEADLESS_CLI__ && typeof validateSimulationConfig === 'function') {
+                const { errors, warnings } = validateSimulationConfig(simState.config, {
+                    strict: false,
+                    unknownKeys: unknownUrlKeys,
+                    unknownPreset: unknownPresetName
+                });
+                for (const w of warnings) console.warn(`[Config Warning] ${w}`);
+                if (errors.length > 0 && simulationErrorDisplay) {
+                    simulationErrorDisplay.textContent = errors[0];
+                    simulationErrorDisplay.classList.remove('hidden');
+                }
+            }
         }
     }
 
@@ -9407,6 +9535,227 @@ async function initializeSimulationCore() {
     switchCellParamsTab('attacker');
     setActivePresetGroup(`presetGroup${simState.activePresetConfig.group.charAt(0).toUpperCase() + simState.activePresetConfig.group.slice(1)}`);
     window.dispatchEvent(new Event('resize'));
+}
+
+function _levenshteinDistance(a, b) {
+    const m = a.length, n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+    }
+    return dp[m][n];
+}
+
+function validateSimulationConfig(config, options = {}) {
+    const strict = Boolean(options.strict);
+    const unknownKeys = Array.isArray(options.unknownKeys) ? options.unknownKeys : [];
+    const unknownPreset = options.unknownPreset || null;
+    const hasCustomArenaCells = Boolean(options.hasCustomArenaCells);
+    const errors = [];
+    const warnings = [];
+
+    const validPresets = Object.keys(typeof PRESET_OVERRIDES !== 'undefined' ? PRESET_OVERRIDES : {});
+    if (unknownPreset) {
+        errors.push(`Unknown preset '${unknownPreset}'. Valid presets: ${validPresets.join(', ')}.`);
+    }
+
+    const R = config.hexGridActualRadius;
+    if (!Number.isInteger(R) || R < 1) {
+        errors.push(`Arena_Radius must be an integer >= 1 (received: ${R}).`);
+    }
+
+    const totalMins = config.simulationControl ? config.simulationControl.totalSimulationMinutes : NaN;
+    if (!Number.isInteger(totalMins) || totalMins <= 0) {
+        errors.push(`Simulation_Duration_Minutes must be an integer > 0 (received: ${totalMins}).`);
+    }
+
+    const initCounts = [
+        ['Attacker_Initial_Count', config.attacker?.initialCount],
+        ['Prey_Initial_Count', config.prey?.initialCount],
+        ['Defender_Initial_Count', config.defender?.initialCount]
+    ];
+    for (const [name, cnt] of initCounts) {
+        if (!Number.isFinite(cnt) || cnt < 0) {
+            warnings.push(`${name} must be >= 0 (received: ${cnt}).`);
+        }
+    }
+    if (Number.isInteger(R) && R >= 1 && !hasCustomArenaCells) {
+        const totalArenaSpaces = 3 * R * (R + 1) + 1;
+        const initSum = (config.attacker?.initialCount || 0) + (config.prey?.initialCount || 0) + (config.defender?.initialCount || 0);
+        if (initSum > totalArenaSpaces) {
+            warnings.push(`Total initial cell count (${initSum}) exceeds arena capacity (${totalArenaSpaces} hexes at R=${R}); excess cells will fail placement.`);
+        }
+    }
+
+    const diffChecks = [
+        ['Attacker_QS_Diffusion_Rate', config.attacker?.qs?.diffusionRate],
+        ['Prey_QS_Diffusion_Rate', config.prey?.qs?.diffusionRate],
+        ['Prey_Toxin_NL_Diffusion_Rate', config.prey?.toxinNL?.diffusionRate],
+        ['Prey_Toxin_L_Diffusion_Rate', config.prey?.toxinL?.diffusionRate]
+    ];
+    for (const [name, val] of diffChecks) {
+        if (!Number.isFinite(val) || val < 0 || val > 0.166) {
+            errors.push(`${name} must be within [0, 0.166] (received: ${val}; >1/6 violates positivity on a 6-neighbor hex grid).`);
+        }
+    }
+
+    const validParamKeys = (typeof parameterToElementIdMap !== 'undefined') ? Object.keys(parameterToElementIdMap) : [];
+    for (const k of unknownKeys) {
+        let bestKey = null, bestDist = 5;
+        for (const candidate of validParamKeys) {
+            const d = _levenshteinDistance(k.toLowerCase(), candidate.toLowerCase());
+            if (d < bestDist) {
+                bestDist = d;
+                bestKey = candidate;
+            }
+        }
+        const hint = bestKey ? ` Did you mean "${bestKey}"?` : '';
+        warnings.push(`Unknown parameter "${k}" ignored.${hint}`);
+    }
+
+    const repChecks = [
+        ['Attacker_Replication', config.attacker?.replication],
+        ['Prey_Replication', config.prey?.replication],
+        ['Defender_Replication', config.defender?.replication]
+    ];
+    for (const [label, rep] of repChecks) {
+        if (rep && Number.isFinite(rep.mean) && rep.mean >= 0) {
+            if (rep.mean < 15 || (rep.mean - (rep.range || 0)) < 15) {
+                warnings.push(`${label} Mean (${rep.mean}) - Range (${rep.range}) is below the recommended minimum 15 min.`);
+            }
+        }
+    }
+    const rewardChecks = [
+        ['Attacker_Replication_Reward', config.attacker?.replicationReward],
+        ['Defender_Replication_Reward', config.defender?.replicationReward]
+    ];
+    for (const [label, rw] of rewardChecks) {
+        if (rw && rw.lysesPerReward > 0 && Number.isFinite(rw.mean) && rw.mean !== -1) {
+            if (rw.mean < 15 || (rw.mean - (rw.range || 0)) < 15) {
+                warnings.push(`${label} Mean (${rw.mean}) - Range (${rw.range}) is below the recommended minimum 15 min.`);
+            }
+        }
+    }
+
+    const attCargo = (config.attacker?.t6ss?.nonLyticUnitsPerHit || 0) + (config.attacker?.t6ss?.lyticUnitsPerHit || 0);
+    if (attCargo > 10) {
+        warnings.push(`Attacker T6SS cargo NL+L (${attCargo}) exceeds the recommended physiological cap of 10 units/hit.`);
+    }
+    const defCargo = (config.defender?.t6ss?.nonLyticUnitsPerHit || 0) + (config.defender?.t6ss?.lyticUnitsPerHit || 0);
+    if (defCargo > 10) {
+        warnings.push(`Defender T6SS cargo NL+L (${defCargo}) exceeds the recommended physiological cap of 10 units/hit.`);
+    }
+
+    const cooldownPairs = [
+        ['Attacker_T6SS_Fire_Cooldown', config.attacker?.t6ss?.fireCooldownMin, config.attacker?.t6ss?.fireCooldownMax],
+        ['Attacker_Movement_Cooldown', config.attacker?.movement?.cooldownMin, config.attacker?.movement?.cooldownMax],
+        ['Prey_Movement_Cooldown', config.prey?.movement?.cooldownMin, config.prey?.movement?.cooldownMax],
+        ['Prey_Capsule_Cooldown', config.prey?.capsule?.cooldownMin, config.prey?.capsule?.cooldownMax],
+        ['Defender_Movement_Cooldown', config.defender?.movement?.cooldownMin, config.defender?.movement?.cooldownMax],
+        ['Defender_Random_Fire_Cooldown', config.defender?.randomFiring?.cooldownMin, config.defender?.randomFiring?.cooldownMax]
+    ];
+    for (const [label, cMin, cMax] of cooldownPairs) {
+        if (!Number.isFinite(cMin) || !Number.isFinite(cMax) || cMin < 1 || cMax < cMin) {
+            warnings.push(`${label} Min/Max (${cMin}..${cMax}) violates Min >= 1 and Max >= Min.`);
+        }
+    }
+
+    const lysisDelayChecks = [
+        ['Attacker_Sensitivity_Base_Lysis_Delay_min', config.attacker?.sensitivity?.baseLysisDelay],
+        ['Prey_Sensitivity_vs_Att_Base_Lysis_Delay_min', config.prey?.sensitivityToAttacker?.baseLysisDelay],
+        ['Prey_Sensitivity_vs_Def_Base_Lysis_Delay_min', config.prey?.sensitivityToDefender?.baseLysisDelay],
+        ['Defender_Sensitivity_vs_Att_Base_Lysis_Delay_min', config.defender?.sensitivity?.baseLysisDelay]
+    ];
+    for (const [label, delayVal] of lysisDelayChecks) {
+        if (!Number.isFinite(delayVal) || delayVal <= 0) {
+            warnings.push(`${label} (${delayVal}) must be > 0.`);
+        }
+    }
+
+    const fracChecks = [
+        ['Attacker_T6SS_Precision_Percent', config.attacker?.t6ss?.precision],
+        ['Attacker_T6SS_Contact_Sensing_Bias_Percent', config.attacker?.t6ss?.contactSensingBias],
+        ['Attacker_T6SS_Kin_Exclusion_Percent', config.attacker?.t6ss?.kinExclusion],
+        ['Attacker_T6SS_NL_Delivery_Chance_Percent', config.attacker?.t6ss?.nonLyticDeliveryChance],
+        ['Attacker_T6SS_L_Delivery_Chance_Percent', config.attacker?.t6ss?.lyticDeliveryChance],
+        ['Attacker_Movement_Probability_Percent', config.attacker?.movement?.probability],
+        ['Attacker_Movement_Directionality_Percent', config.attacker?.movement?.directionality],
+        ['Attacker_Movement_Prey_AI_Attraction_Percent', config.attacker?.movement?.preyAiAttraction],
+        ['Attacker_QS_Degradation_Rate_Percent_per_min', config.attacker?.qs?.degradationRate],
+        ['Attacker_Resistance_vs_Prey_Toxin_NL_Percent', config.attacker?.sensitivity?.preyToxinNLResistanceChance],
+        ['Attacker_Resistance_vs_Prey_Toxin_L_Percent', config.attacker?.sensitivity?.preyToxinLResistanceChance],
+        ['Attacker_Prey_Toxin_NL_Absorption_Rate_Percent', config.attacker?.sensitivity?.preyToxinNLAbsorptionRate],
+        ['Attacker_Prey_Toxin_L_Absorption_Rate_Percent', config.attacker?.sensitivity?.preyToxinLAbsorptionRate],
+        ['Prey_Resistance_vs_Att_NL_Percent', config.prey?.sensitivityToAttacker?.nonLyticResistanceChance],
+        ['Prey_Resistance_vs_Att_L_Percent', config.prey?.sensitivityToAttacker?.lyticResistanceChance],
+        ['Prey_Resistance_vs_Def_NL_Percent', config.prey?.sensitivityToDefender?.nonLyticResistanceChance],
+        ['Prey_Resistance_vs_Def_L_Percent', config.prey?.sensitivityToDefender?.lyticResistanceChance],
+        ['Prey_Movement_Probability_Percent', config.prey?.movement?.probability],
+        ['Prey_Movement_Directionality_Percent', config.prey?.movement?.directionality],
+        ['Prey_QS_Degradation_Rate_Percent_per_min', config.prey?.qs?.degradationRate],
+        ['Prey_Toxin_NL_Degradation_Rate_Percent_per_min', config.prey?.toxinNL?.degradationRate],
+        ['Prey_Toxin_L_Degradation_Rate_Percent_per_min', config.prey?.toxinL?.degradationRate],
+        ['Prey_Toxin_Start_Probability_Percent', config.prey?.startProbability],
+        ['Defender_Retaliation_Sense_Chance_Percent', config.defender?.retaliation?.senseChance],
+        ['Defender_Random_Fire_Chance_Percent', config.defender?.randomFiring?.chance],
+        ['Defender_T6SS_NL_Delivery_Chance_Percent', config.defender?.t6ss?.nonLyticDeliveryChance],
+        ['Defender_T6SS_L_Delivery_Chance_Percent', config.defender?.t6ss?.lyticDeliveryChance],
+        ['Defender_Resistance_vs_Att_NL_Percent', config.defender?.sensitivity?.nonLyticResistanceChance],
+        ['Defender_Resistance_vs_Att_L_Percent', config.defender?.sensitivity?.lyticResistanceChance],
+        ['Defender_Movement_Probability_Percent', config.defender?.movement?.probability],
+        ['Defender_Movement_Directionality_Percent', config.defender?.movement?.directionality],
+        ['Defender_Resistance_vs_Prey_Toxin_NL_Percent', config.defender?.sensitivity?.preyToxinNLResistanceChance],
+        ['Defender_Resistance_vs_Prey_Toxin_L_Percent', config.defender?.sensitivity?.preyToxinLResistanceChance],
+        ['Defender_Prey_Toxin_NL_Absorption_Rate_Percent', config.defender?.sensitivity?.preyToxinNLAbsorptionRate],
+        ['Defender_Prey_Toxin_L_Absorption_Rate_Percent', config.defender?.sensitivity?.preyToxinLAbsorptionRate]
+    ];
+    for (const [label, frac] of fracChecks) {
+        if (!Number.isFinite(frac) || frac < 0 || frac > 1) {
+            warnings.push(`${label} is out of [0, 100]% bounds.`);
+        }
+    }
+    const maxCapProt = config.prey?.capsule?.maxProtection;
+    if (maxCapProt !== undefined && (!Number.isFinite(maxCapProt) || maxCapProt < 0 || maxCapProt > 100)) {
+        warnings.push(`Prey_Capsule_Max_Protection_Percent (${maxCapProt}) is out of [0, 100]% bounds.`);
+    }
+
+    const triggerModeVal = config.prey?.triggerMode;
+    if (triggerModeVal && !['standard', 'qs', 'attacker'].includes(triggerModeVal)) {
+        warnings.push(`Invalid Prey_Toxin_Trigger_Mode '${triggerModeVal}' (expected 'standard', 'qs', or 'attacker').`);
+    } else if (triggerModeVal === 'attacker') {
+        const initThresh = config.prey.toxinInitiationThreshold;
+        const nlDie = config.prey.sensitivityToAttacker?.nonLyticUnitsToDie;
+        const nlPerHit = config.attacker?.t6ss?.nonLyticUnitsPerHit ?? 0;
+        const nlDeliv = config.attacker?.t6ss?.nonLyticDeliveryChance ?? 0;
+        if (!Number.isFinite(initThresh) || initThresh <= 0) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='attacker' has Initiation_Threshold (${initThresh}) <= 0.`);
+        } else if (Number.isFinite(nlDie) && initThresh >= nlDie) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='attacker' has Initiation_Threshold (${initThresh}) >= Prey_Sensitivity_vs_Att_NL_Units_to_Die (${nlDie}): Prey will die before toxin production can initiate.`);
+        } else if (nlPerHit <= 0 || nlDeliv <= 0) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='attacker' has Attacker NL delivery 0 (${nlPerHit} units/hit at ${(nlDeliv * 100).toFixed(1)}%): toxin production cannot initiate.`);
+        } else if (Number.isFinite(nlDie) && nlDie > 0 && Math.ceil(Math.max(1, initThresh) / nlPerHit) * nlPerHit >= nlDie) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='attacker' step hit (${nlPerHit} NL/hit) jumps past Initiation_Threshold (${initThresh}) straight to lethal Prey_Sensitivity_vs_Att_NL_Units_to_Die (${nlDie}) before Prey can produce toxin.`);
+        }
+    } else if (triggerModeVal === 'qs') {
+        if ((config.prey.qs?.productionRate || 0) <= 0) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='qs' has Prey_QS_Production_Rate_per_min <= 0: Prey AI stays 0 so QS toxin cannot derepress.`);
+        }
+        const qsK = config.prey.toxinQS?.midpoint;
+        if (!Number.isFinite(qsK) || qsK < 0) {
+            warnings.push(`Prey_Toxin_Trigger_Mode='qs' has Prey_Toxin_QS_Derepression_Midpoint_K (${qsK}) < 0: Hill switch stays at 1.0 (collapses to standard constitutive mode).`);
+        }
+    }
+
+    if (strict && warnings.length > 0) {
+        errors.push(...warnings);
+        return { errors, warnings: [] };
+    }
+    return { errors, warnings };
 }
 
 document.addEventListener('DOMContentLoaded', initializeSimulationCore);

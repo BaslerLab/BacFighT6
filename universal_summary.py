@@ -1,4 +1,4 @@
-# BacFighT6 Universal Batch Summary Utility - ver. 11 (29.11.2026)
+# BacFighT6 Universal Batch Summary Utility - ver. 11.01 (30.11.2026)
 # Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 # Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
@@ -25,22 +25,51 @@ def classify_outcome(att, prey, defender):
 
 def parse_calc_time(text):
     text = text.strip()
-    if "h" in text or "ms" in text:
+    if any(u in text for u in ("h", "m", "s")):
         total = 0.0
         for nm in re.finditer(r"([\d.]+)", text):
             val = float(nm.group(1))
-            after = text[nm.start():]
-            if re.match(r"[\s]*h\b", after): total += val * 3600
-            elif re.match(r"[\s]*m\b(?!s)", after): total += val * 60
-            elif re.match(r"s\b", after): total += val
-            elif re.match(r"ms\b", after): total += val / 1000.0
-            else: total += val
+            after = text[nm.end():]
+            if re.match(r"\s*h\b", after):
+                total += val * 3600
+            elif re.match(r"\s*ms\b", after):
+                total += val / 1000.0
+            elif re.match(r"\s*m\b(?!s)", after):
+                total += val * 60
+            elif re.match(r"\s*s\b", after):
+                total += val
+            else:
+                total += val
         return total
     return float(text)
 
+def _extract_seed_sort_key(file_path):
+    base = os.path.basename(file_path)
+    try:
+        with open(file_path, 'r', encoding='utf-8') as f:
+            content = f.read(2048)
+        m = re.search(r'Seed:\s*([^\r\n]+)', content)
+        if m:
+            raw_seed = m.group(1).strip()
+            try:
+                return (0, int(raw_seed), base)
+            except ValueError:
+                return (1, 0, raw_seed + "|" + base)
+    except Exception:
+        pass
+    return (2, 0, base)
+
+def _strip_seed_from_settings(settings):
+    if not settings or settings == "N/A":
+        return settings
+    cleaned = re.sub(r'([?&])Simulation_Seed=[^&]*&?', r'\1', settings)
+    if not cleaned.startswith('?'):
+        cleaned = re.sub(r'^Simulation_Seed=[^&]*&?', '', cleaned)
+    return cleaned.rstrip('&')
+
 def process_folder(folder_path, timestamp):
     report_pattern = os.path.join(folder_path, "*_report.txt")
-    report_files = glob.glob(report_pattern)
+    report_files = sorted(glob.glob(report_pattern), key=_extract_seed_sort_key)
     if not report_files:
         return None
         
@@ -71,31 +100,31 @@ def process_folder(folder_path, timestamp):
             winner = "N/A"
 
             # Parse Outcome (Winner)
-            match = re.search(r'Outcome:\s*(.+)', content)
+            match = re.search(r'Outcome:[ \t]*(\S[^\r\n]*)', content)
             if match: winner = match.group(1).strip()
             
             # Parse Settings
-            match = re.search(r'Settings:\s*(.+)', content)
+            match = re.search(r'Settings:[ \t]*(\S[^\r\n]*)', content)
             if match: settings = match.group(1).strip()
 
             # Parse Seed
-            match = re.search(r'Seed:\s*(.+)', content)
+            match = re.search(r'Seed:[ \t]*(\S[^\r\n]*)', content)
             if match: seed = match.group(1).strip()
 
             # Parse Total Steps (Duration)
-            match = re.search(r'Duration:\s*(\d+)\s*minutes', content)
+            match = re.search(r'Duration:[ \t]*(\d+)[ \t]*minutes', content)
             if match: total_steps = match.group(1).strip()
             
             # Parse Winner Decided Step
-            match = re.search(r'Winner decided:\s*(\d+)\s*minutes', content)
+            match = re.search(r'Winner decided:[ \t]*(\d+)[ \t]*minutes', content)
             if match: winner_decided_step = match.group(1).strip()
 
             # Parse Calculation Time 
-            match = re.search(r'Calculation Time(?:\s*\(s\))?:\s*(.+)', content)
+            match = re.search(r'Calculation Time(?:[ \t]*\(s\))?:[ \t]*(\S[^\r\n]*)', content)
             if match: calc_time = match.group(1).strip()
 
             # Parse Remaining Populations
-            match = re.search(r'Remaining - Attackers:\s*([\d,]+);\s*Prey:\s*([\d,]+);\s*Defenders:\s*([\d,]+)', content)
+            match = re.search(r'Remaining - Attackers:[ \t]*([\d,]+);[ \t]*Prey:[ \t]*([\d,]+);[ \t]*Defenders:[ \t]*([\d,]+)', content)
             if match:
                 attackers = match.group(1).replace(',', '').strip()
                 prey = match.group(2).replace(',', '').strip()
@@ -127,8 +156,14 @@ def process_folder(folder_path, timestamp):
             elif total_steps != "N/A":
                 iters = int(total_steps)
                 
+            if attackers == "N/A":
+                print(f"  Warning: Missing Remaining counts in {file_path}; classifying outcome as Unknown.")
+                outcome_label = "Unknown"
+            else:
+                outcome_label = classify_outcome(c_att, c_prey, c_def)
+
             runs_for_cross_batch.append({
-                "outcome": classify_outcome(c_att, c_prey, c_def),
+                "outcome": outcome_label,
                 "calc_time": c_calc_time,
                 "settings": settings,
                 "iterations": iters
@@ -179,16 +214,21 @@ def main(parent_dir):
     for folder in folders_to_check:
         runs = process_folder(folder, timestamp)
         if runs and len(runs) > 0:
-            folder_name = os.path.basename(folder)
             if folder == parent_dir:
                 folder_name = os.path.basename(os.path.abspath(folder)) + " (Root)"
-                
+            else:
+                folder_name = os.path.relpath(folder, parent_dir).replace(os.sep, '/')
+
+            unique_settings = {_strip_seed_from_settings(r["settings"]) for r in runs}
+            if len(unique_settings) > 1:
+                print(f"  Warning: Folder '{folder_name}' mixes {len(unique_settings)} distinct parameter settings; showing first.")
+
             outcome_counts = defaultdict(int)
             for r in runs:
                 outcome_counts[r["outcome"]] += 1
                 
             total_calc_time = sum(r["calc_time"] for r in runs)
-            settings = runs[0]["settings"]
+            settings = _strip_seed_from_settings(runs[0]["settings"])
             iteration_values = [r["iterations"] for r in runs]
             
             cross_results.append({
@@ -229,7 +269,7 @@ def main(parent_dir):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: pixi exec python universal_summary.py <parent_folder>")
+        print("Usage: python3 universal_summary.py <parent_folder>")
         print()
         print("Scans parent folder and subfolders for *_report.txt files.")
         print("Automatically generates per-folder summaries and a master cross-batch summary.")

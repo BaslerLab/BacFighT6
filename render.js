@@ -1,4 +1,4 @@
-// BacFighT6 CLI Offline Renderer (.bft6 -> PNG/MP4) - ver. 11 (29.11.2026)
+// BacFighT6 CLI Offline Renderer (.bft6 -> PNG/MP4) - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
@@ -15,15 +15,20 @@ Usage:
   node render.js <session.bft6> [OPTIONS] ["URL_Params"]
 
 Options:
-  -output <dir>         Output directory (default: <bft6_dir>/<bft6_name>_images for PNGs,
-                        <bft6_dir>/<bft6_name>.mp4 for video)
+  -output <dir>         Output directory (default: <bft6_dir>/<prefix>_images for PNGs,
+                        <bft6_dir>/<prefix>.mp4 for video)
+  -prefix <name>        Custom output filename prefix (default: <bft6_name>)
   -from <step>          First simulation step to render (default: 0)
   -to <step>            Last simulation step to render (default: end of file)
   -rate <N>             Render every Nth recorded frame in range, plus final frame (default: 1)
+  -step_rate <N>        Render recorded frames where step % N === 0, plus final frame
   -size <px>            Output image width & height in px (overrides Image_Export_Size_px in .bft6)
   -images <true|false>  Save PNG frames (default: true, or false if -video true is set without -images)
   -video <true|false>   Encode MP4 video via ffmpeg (default: false)
   -fps <N>              Video framerate in FPS (default: 30)
+  -vpreset <preset>     ffmpeg x264 encoding preset (e.g. fast, medium)
+  -crf <N>              ffmpeg CRF quality factor (e.g. 23)
+  -vthreads <N>         ffmpeg encoder thread count
   -h, --help            Show this help message
 `);
 }
@@ -39,13 +44,18 @@ function parseBoolArg(val) {
 
 let bft6Path = null;
 let outputDirArg = null;
+let prefixFlag = null;
 let fromStep = 0;
 let toStep = Infinity;
 let renderRate = 1;
+let stepRate = null;
 let sizeFlag = null;
 let imagesFlag = null;
 let videoFlag = null;
 let fpsFlag = null;
+let videoPresetFlag = null;
+let videoCrfFlag = null;
+let videoThreadsFlag = null;
 let rawUrlStr = '';
 
 for (let i = 2; i < process.argv.length; i++) {
@@ -56,6 +66,8 @@ for (let i = 2; i < process.argv.length; i++) {
         process.exit(0);
     } else if (flag === '-output' && i + 1 < process.argv.length) {
         outputDirArg = process.argv[++i];
+    } else if (flag === '-prefix' && i + 1 < process.argv.length) {
+        prefixFlag = process.argv[++i];
     } else if (flag === '-from' && i + 1 < process.argv.length) {
         const v = parseInt(process.argv[++i], 10);
         if (!Number.isNaN(v)) fromStep = v;
@@ -65,6 +77,9 @@ for (let i = 2; i < process.argv.length; i++) {
     } else if (flag === '-rate' && i + 1 < process.argv.length) {
         const v = parseInt(process.argv[++i], 10);
         if (!Number.isNaN(v) && v >= 1) renderRate = v;
+    } else if (flag === '-step_rate' && i + 1 < process.argv.length) {
+        const v = parseInt(process.argv[++i], 10);
+        if (!Number.isNaN(v) && v >= 1) stepRate = v;
     } else if (flag === '-size' && i + 1 < process.argv.length) {
         const v = parseInt(process.argv[++i], 10);
         if (!Number.isNaN(v) && v > 0) sizeFlag = v;
@@ -75,6 +90,14 @@ for (let i = 2; i < process.argv.length; i++) {
     } else if (flag === '-fps' && i + 1 < process.argv.length) {
         const v = parseFloat(process.argv[++i]);
         if (!Number.isNaN(v) && v > 0) fpsFlag = v;
+    } else if (flag === '-vpreset' && i + 1 < process.argv.length) {
+        videoPresetFlag = process.argv[++i];
+    } else if (flag === '-crf' && i + 1 < process.argv.length) {
+        const v = parseInt(process.argv[++i], 10);
+        if (!Number.isNaN(v) && v >= 0) videoCrfFlag = v;
+    } else if (flag === '-vthreads' && i + 1 < process.argv.length) {
+        const v = parseInt(process.argv[++i], 10);
+        if (!Number.isNaN(v) && v > 0) videoThreadsFlag = v;
     } else if (!rawArg.startsWith('-') && !bft6Path && rawArg.toLowerCase().endsWith('.bft6')) {
         bft6Path = rawArg;
     } else if (!rawArg.startsWith('-') && rawArg.includes('=')) {
@@ -210,13 +233,18 @@ global.OffscreenCanvas = class {
 global.__renderOptions = {
     bft6Path,
     outputDirArg,
+    prefixFlag,
     fromStep,
     toStep,
     renderRate,
+    stepRate,
     sizeFlag,
     saveImages,
     saveVideo,
-    videoFps
+    videoFps,
+    videoPresetFlag,
+    videoCrfFlag,
+    videoThreadsFlag
 };
 
 const configCode = fs.readFileSync(path.join(__dirname, 'config.js'), 'utf8');
@@ -235,10 +263,14 @@ async function runRender() {
     const opts = global.__renderOptions;
     const absBft6 = path.resolve(opts.bft6Path);
     const bft6Dir = path.dirname(absBft6);
-    const bft6Base = path.basename(absBft6, path.extname(absBft6));
+    const bft6Base = (opts.prefixFlag && opts.prefixFlag.trim())
+        ? opts.prefixFlag.trim()
+        : path.basename(absBft6, path.extname(absBft6));
 
     const pngOutputDir = opts.saveImages
-        ? (opts.outputDirArg ? path.resolve(opts.outputDirArg) : path.join(bft6Dir, bft6Base + '_images'))
+        ? (opts.outputDirArg
+            ? (opts.prefixFlag ? path.join(path.resolve(opts.outputDirArg), bft6Base + '_images') : path.resolve(opts.outputDirArg))
+            : path.join(bft6Dir, bft6Base + '_images'))
         : null;
     const videoOutputPath = opts.saveVideo
         ? path.join(opts.outputDirArg ? path.resolve(opts.outputDirArg) : bft6Dir, bft6Base + '.mp4')
@@ -255,7 +287,7 @@ async function runRender() {
     }
 
     console.log("==================================================");
-    console.log(" BacFighT6 CLI Offline Renderer (ver. 11 - 29.11.2026)");
+    console.log(" BacFighT6 CLI Offline Renderer (ver. 11.01 - 30.11.2026)");
     console.log("==================================================");
     console.log("Source: " + absBft6);
 
@@ -323,11 +355,15 @@ async function runRender() {
                     : (simState.imageExportResolution.width || 1000);
 
                 if (opts.saveVideo) {
-                    videoWriter = canvasBridge.createFfmpegVideoWriter(videoOutputPath, opts.videoFps);
+                    videoWriter = canvasBridge.createFfmpegVideoWriter(videoOutputPath, opts.videoFps, {
+                        preset: opts.videoPresetFlag,
+                        crf: opts.videoCrfFlag,
+                        threads: opts.videoThreadsFlag
+                    });
                 }
 
                 console.log("Schema v" + schemaVersion + " | Total frames in file: " + totalFrames + " | Arena radius: " + simState.config.hexGridActualRadius);
-                console.log("Output size: " + exportSize + "x" + exportSize + " | Range: [" + opts.fromStep + ", " + (opts.toStep === Infinity ? "end" : opts.toStep) + "] | Rate: " + opts.renderRate);
+                console.log("Output size: " + exportSize + "x" + exportSize + " | Range: [" + opts.fromStep + ", " + (opts.toStep === Infinity ? "end" : opts.toStep) + "] | " + (opts.stepRate ? ("Step rate: " + opts.stepRate) : ("Rate: " + opts.renderRate)));
                 if (pngOutputDir) console.log("PNG output dir: " + pngOutputDir);
                 if (videoOutputPath) console.log("MP4 output: " + videoOutputPath + " @ " + opts.videoFps + " fps");
             },
@@ -345,7 +381,9 @@ async function runRender() {
                     return false;
                 }
 
-                const isRateMatch = (inRangeSeen % opts.renderRate === 0);
+                const isRateMatch = opts.stepRate
+                    ? (step % opts.stepRate === 0 && (inRangeSeen % opts.renderRate === 0))
+                    : (inRangeSeen % opts.renderRate === 0);
                 inRangeSeen++;
 
                 if (isRateMatch) {

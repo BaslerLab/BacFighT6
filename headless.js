@@ -1,4 +1,4 @@
-// BacFighT6 CLI Headless Engine - ver. 11 (29.11.2026)
+// BacFighT6 CLI Headless Engine - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
@@ -8,11 +8,15 @@ const { spawn } = require('child_process');
 // Auto-restart with 8GB RAM if the memory limit is too low (prevents V8 heap crashes with 1200MB buffers)
 const currentLimitMB = Math.round(v8.getHeapStatistics().heap_size_limit / 1024 / 1024);
 if (currentLimitMB < 8000) {
-    console.log(`[Boot] V8 Memory limit is ${currentLimitMB}MB. Auto-restarting with 8192MB to prevent crashes...`);
-    const args = ['--max-old-space-size=8192', __filename, ...process.argv.slice(2)];
-    const child = spawn(process.execPath, args, { stdio: 'inherit' });
-    child.on('exit', code => process.exit(code));
-    return; // Stop execution in the original process
+    if (process.argv.includes('--worker') || process.argv.includes('-worker')) {
+        console.warn(`[Boot] Worker V8 Memory limit is ${currentLimitMB}MB (< 8000MB); skipping auto-respawn to preserve IPC.`);
+    } else {
+        console.log(`[Boot] V8 Memory limit is ${currentLimitMB}MB. Auto-restarting with 8192MB to prevent crashes...`);
+        const args = ['--max-old-space-size=8192', __filename, ...process.argv.slice(2)];
+        const child = spawn(process.execPath, args, { stdio: 'inherit' });
+        child.on('exit', code => process.exit(code));
+        return; // Stop execution in the original process
+    }
 }
 
 const fs = require('fs');
@@ -52,6 +56,9 @@ global.cliVideoFpsFlag = null;
 global.cliVideoPresetFlag = null;
 global.cliVideoCrfFlag = null;
 global.cliVideoThreadsFlag = null;
+global.cliStrictFlag = false;
+global.__cliTsvRateFlag = null;
+global.cliExportFinalArenaFlag = null;
 global.cliWebAppBaseUrl = 'https://baslerlab.github.io/BacFighT6/index.html';
 
 function parseBoolArg(val) {
@@ -86,6 +93,12 @@ function applyCliArgs(argvList) {
     global.cliVideoPresetFlag = null;
     global.cliVideoCrfFlag = null;
     global.cliVideoThreadsFlag = null;
+    global.cliStrictFlag = false;
+    global.__cliTsvRateFlag = null;
+    global.cliExportFinalArenaFlag = null;
+    global.__cliSettingsFilePath = null;
+    global.__cliArenaFilePath = null;
+    globalThis.__settingsDataTableRecordRate = null;
     global.cliWebAppBaseUrl = 'https://baslerlab.github.io/BacFighT6/index.html';
     global.__createCanvasElement = null;
     global.Path2D = DummyPath2D;
@@ -93,7 +106,32 @@ function applyCliArgs(argvList) {
     for (let i = 0; i < argvList.length; i++) {
         const rawArg = argvList[i];
         const flag = normalizeFlag(rawArg);
-        if (flag === '-worker') {
+        if (flag === '-h' || flag === '-help') {
+            console.log([
+                'BacFighT6 Headless CLI (ver. 11.01 - 30.11.2026)',
+                'Usage: node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Params"',
+                'Options:',
+                '  -output <dir>              Output directory (default .)',
+                '  -prefix <name>             Custom output file prefix',
+                '  -winner <true|false>       Stop early when <= 1 live strain remains (default false)',
+                '  -optimized <true|false>    Load optimized_functions.js (default true)',
+                '  -settings <file.tsv>       Load WebApp _settings.tsv before applying URL overrides',
+                '  -arena <file.tsv>          Load custom hex layout TSV (q\\tr\\ttype)',
+                '  -params_file <file.txt>    Load URL parameter string from a file',
+                '  -tsv_rate <N>              Record _data_table.tsv rows every N steps (default Simulation_History_Record_Rate)',
+                '  -export_final_arena <true|file.tsv>  Export final live/barrier hex layout TSV',
+                '  -strict <true|false>       Treat configuration/physiological warnings as fatal errors',
+                '  -images <true|false>       Export image_XXXXX.png frames',
+                '  -imagesize <px>            Image/video width & height in px (default 1000)',
+                '  -video <true|false>        Encode <prefix>_video.mp4 via ffmpeg',
+                '  -fps <N>                   Video FPS (default 30)',
+                '  -vpreset <preset>          ffmpeg x264 preset',
+                '  -crf <N>                   ffmpeg CRF quality',
+                '  -vthreads <N>              ffmpeg thread count',
+                '  -webapp_url <url>          Base URL for _webapp_link.txt'
+            ].join('\n'));
+            process.exit(0);
+        } else if (flag === '-worker') {
             global.__isWorkerMode = true;
         } else if (flag === '-output' && i + 1 < argvList.length) {
             global.outputDir = argvList[++i];
@@ -103,12 +141,42 @@ function applyCliArgs(argvList) {
             global.stopOnWinner = parseBoolArg(argvList[++i]);
         } else if (flag === '-optimized' && i + 1 < argvList.length) {
             global.useOptimized = argvList[++i].toLowerCase() !== 'false';
+        } else if (flag === '-strict' && i + 1 < argvList.length) {
+            global.cliStrictFlag = parseBoolArg(argvList[++i]);
+        } else if (flag === '-tsv_rate' && i + 1 < argvList.length) {
+            const parsedRate = parseInt(argvList[++i], 10);
+            if (!Number.isNaN(parsedRate) && parsedRate >= 1) {
+                global.__cliTsvRateFlag = parsedRate;
+            }
+        } else if (flag === '-export_final_arena' && i + 1 < argvList.length) {
+            const rawExportVal = String(argvList[++i]).trim();
+            const lowerExportVal = rawExportVal.toLowerCase();
+            if (lowerExportVal === '' || lowerExportVal === 'false' || lowerExportVal === '0' || lowerExportVal === 'null') {
+                global.cliExportFinalArenaFlag = null;
+            } else {
+                global.cliExportFinalArenaFlag = rawExportVal;
+            }
+        } else if (flag === '-params_file' && i + 1 < argvList.length) {
+            const paramsFilePath = argvList[++i];
+            if (!fs.existsSync(paramsFilePath)) {
+                throw new Error(`Parameters file not found: ${paramsFilePath}`);
+            }
+            const rawFileParams = fs.readFileSync(paramsFilePath, 'utf8').trim();
+            const cleanedFileParams = rawFileParams.startsWith('?') ? rawFileParams.slice(1) : rawFileParams;
+            if (cleanedFileParams.length > 0) {
+                if (urlParamStr.length > 0) urlParamStr += '&';
+                urlParamStr += cleanedFileParams;
+                if (cliRawParamsStr.length > 0) cliRawParamsStr += '&';
+                cliRawParamsStr += cleanedFileParams;
+            }
         } else if (flag === '-settings' && i + 1 < argvList.length) {
             settingsFilePath = argvList[++i];
+            global.__cliSettingsFilePath = settingsFilePath;
             if (urlParamStr.length > 0) urlParamStr += '&';
             urlParamStr += 'settingsFileURL=' + encodeURIComponent(settingsFilePath);
         } else if (flag === '-arena' && i + 1 < argvList.length) {
             arenaFilePath = argvList[++i];
+            global.__cliArenaFilePath = arenaFilePath;
             if (urlParamStr.length > 0) urlParamStr += '&';
             urlParamStr += 'arenaFileURL=' + encodeURIComponent(arenaFilePath);
         } else if (flag === '-images' && i + 1 < argvList.length) {
@@ -675,12 +743,41 @@ async function offloadHistoryToDB() {
 
 async function runCLI() {
     console.log("==================================================");
-    console.log(" BacFighT6 CLI Headless Engine (ver. 11 - 29.11.2026)");
+    console.log(" BacFighT6 CLI Headless Engine (ver. 11.01 - 30.11.2026)");
     console.log("==================================================");
     console.log("Settings Source: ", global.window.location.search);
 
+    if (global.__cliSettingsFilePath && !fs.existsSync(global.__cliSettingsFilePath)) {
+        throw new Error("Settings file not found: " + global.__cliSettingsFilePath);
+    }
+    if (global.__cliArenaFilePath && !fs.existsSync(global.__cliArenaFilePath)) {
+        throw new Error("Arena file not found: " + global.__cliArenaFilePath);
+    }
+
+    // Prevent UI banner/toast clear timers registered during init from keeping Node alive for 6s on exit
+    global.setTimeout = (fn, delay) => { };
+
     console.log("DEBUG: Calling initializeSimulationCore...");
     await initializeSimulationCore();
+
+    const urlInfo = globalThis.__lastUrlValidationInfo || { unknownUrlKeys: [], unknownPresetName: null, unknownTsvKeys: [] };
+    const urlMapEarly = global.__cliUrlParamMap || {};
+    const hasCustomArenaCells = simState.cells.size > 0 && Boolean(global.__cliArenaFilePath || urlMapEarly.cellsData || urlMapEarly.arenaFileURL);
+    const unknownAll = [...(urlInfo.unknownUrlKeys || []), ...(urlInfo.unknownTsvKeys || [])];
+    if (typeof validateSimulationConfig === 'function') {
+        const validation = validateSimulationConfig(simState.config, {
+            strict: Boolean(global.cliStrictFlag),
+            unknownKeys: unknownAll,
+            unknownPreset: urlInfo.unknownPresetName,
+            hasCustomArenaCells: hasCustomArenaCells
+        });
+        for (const w of validation.warnings) {
+            console.warn("[Warning] " + w);
+        }
+        if (validation.errors.length > 0) {
+            throw new Error("Invalid simulation configuration:\\n  - " + validation.errors.join("\\n  - "));
+        }
+    }
 
     // Ensure CellMap, FloatGrids, and neighborCacheIdx match final Arena_Radius
     // (covers default radius 20 and -settings + -arena runs where updateMainCanvasSizing was stubbed)
@@ -694,8 +791,7 @@ async function runCLI() {
 
     const totalMinutes = simState.config.simulationControl.totalSimulationMinutes;
     if (!totalMinutes || totalMinutes <= 0) {
-        console.error("Error: Simulation_Duration_Minutes must be > 0. Pass it in the arguments.");
-        process.exit(1);
+        throw new Error("Simulation_Duration_Minutes must be > 0.");
     }
 
     console.log("Initializing Arena (Radius: " + simState.config.hexGridActualRadius + ")...");
@@ -705,6 +801,11 @@ async function runCLI() {
     const urlKeys = global.__cliUrlParamKeys || new Set();
     const urlMap = global.__cliUrlParamMap || {};
     const settingsMap = global.__settingsFileMap || {};
+
+    if (!simState.config.dataTableRecordRate && Object.prototype.hasOwnProperty.call(settingsMap, 'Data_Table_Record_Rate')) {
+        const v = parseInt(settingsMap.Data_Table_Record_Rate, 10);
+        if (!Number.isNaN(v) && v >= 1) simState.config.dataTableRecordRate = v;
+    }
 
     // Determine .bft6 history recording:
     // Honor explicit Full_State_History_Enabled (from URL or -settings TSV);
@@ -834,6 +935,14 @@ async function runCLI() {
                 params.append(paramName, currentValue);
             }
         }
+        if (simState.config.dataTableRecordRate !== null &&
+            simState.config.dataTableRecordRate !== undefined &&
+            simState.config.dataTableRecordRate !== simState.config.historyRecordRate) {
+            params.append('Data_Table_Record_Rate', simState.config.dataTableRecordRate);
+        }
+        if (urlMap.cellsData) {
+            params.append('cellsData', urlMap.cellsData);
+        }
         return baseUrl + '?' + params.toString();
     }
 
@@ -842,8 +951,15 @@ async function runCLI() {
     const webappLinkPath = path.join(outputDir, sessionId + '_webapp_link.txt');
     fs.writeFileSync(settingsTsvPath, exportedSettingsTsv);
     fs.writeFileSync(webappLinkPath, webappLink + '\\n');
+    if (global.__cliArenaFilePath) {
+        console.log("Note: Custom -arena file ('" + global.__cliArenaFilePath + "') is not embedded in _webapp_link.txt; load it via the WebApp 'Import Arena' button or host via arenaFileURL=.");
+    }
 
     // Disable per-step arena state TSV string generation in CLI (not exported in headless mode)
+    const requestedArenaExport = String(urlMap.Arena_State_Export_Enabled || '').trim().toLowerCase() === 'true';
+    if (requestedArenaExport) {
+        console.warn("Note: Per-step Arena_State_Export_Enabled is browser-only; use Full_State_History_Enabled=true (.bft6) or -export_final_arena in CLI.");
+    }
     simState.saveArenaStatesEnabled = false;
 
     let videoPath = null;
@@ -1111,11 +1227,34 @@ async function runCLI() {
     console.log("Saved: " + settingsTsvPath);
     console.log("Saved: " + webappLinkPath);
 
+    if (global.cliExportFinalArenaFlag) {
+        const flagVal = String(global.cliExportFinalArenaFlag).trim();
+        const finalArenaPath = (flagVal.toLowerCase() === 'true')
+            ? path.join(outputDir, sessionId + '_final_arena.tsv')
+            : path.resolve(flagVal);
+        const arenaParent = path.dirname(finalArenaPath);
+        if (!fs.existsSync(arenaParent)) fs.mkdirSync(arenaParent, { recursive: true });
+        const exportLines = ['q\\tr\\ttype'];
+        const activeCells = [];
+        for (const c of simState.cells.insertionList) {
+            if (!c || c.isDead || c.isLysing || c.isEffectivelyGone) continue;
+            activeCells.push(c);
+        }
+        activeCells.sort((a, b) => (a.q - b.q) || (a.r - b.r));
+        for (const c of activeCells) {
+            exportLines.push(c.q + '\\t' + c.r + '\\t' + c.type);
+        }
+        fs.writeFileSync(finalArenaPath, exportLines.join('\\n') + '\\n');
+        console.log("Saved: " + finalArenaPath);
+    }
+
     console.log("Done.");
 }
 
 function resetCliAndSimStateForNextJob() {
     global.setTimeout = __origSetTimeout;
+    globalThis.__lastUrlValidationInfo = null;
+    globalThis.__settingsDataTableRecordRate = null;
     if (bft6Fd) {
         try { fs.closeSync(bft6Fd); } catch (_) {}
     }

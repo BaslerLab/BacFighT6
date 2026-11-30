@@ -1,4 +1,4 @@
-// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11 (29.11.2026)
+// BacFighT6: Simulation of T6SS-mediated Bacterial Interactions - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Copyright (c) 2025-2026 Marek Basler
 // Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)

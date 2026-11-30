@@ -1,6 +1,6 @@
 # BacFighT6: Interactive WebApp & Headless CLI Simulator for T6SS-Mediated Bacterial Interactions
 
-**Version:** 11 (29.11.2026) — Unified WebApp + CLI + AI Agent Edition
+**Version:** 11.01 (30.11.2026) — Unified WebApp + CLI + AI Agent Edition
 
 **Developed by:** [Marek Basler](https://www.biozentrum.unibas.ch/basler) (University of Basel, Biozentrum) with Antigravity.
 
@@ -8,25 +8,6 @@
 > - **Browser WebApp (GitHub Pages):** [**🚀 Launch Live Battle Royale Demo**](https://baslerlab.github.io/BacFighT6/index.html?preset=battleroyale) (served directly from `index.html`, `config.js`, `script.js`, and `libs/`).
 > - **Headless CLI Engine (`headless.js`, `render.js`, `run_parallel.js`):** Executes the **exact same `config.js` and `script.js`** in Node.js with **100% bit-for-bit deterministic parity** (verified across 400,000-step Battle Royale SHA-256 benchmarks) and website-identical PNG / MP4 rendering. See **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** below.
 > - **For AI Coding Agents (Claude Code, Cursor, Gemini CLI, Codex, Antigravity):** See **[`AGENTS.md`](./AGENTS.md)** (and [`CLAUDE.md`](./CLAUDE.md) / [`skills/bacfight6/SKILL.md`](./skills/bacfight6/SKILL.md)) for instant installation, complete `config.js` parameter tables, physical bounds, `-arena` TSV recipes, and worker IPC usage—no need to read `script.js`.
-
-## Quick Install (Headless CLI & AI Agents)
-
-Clone into a new folder (or add `.` at the end when cloning into an empty workspace):
-```bash
-git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6
-```
-
-- **TSV metrics & `.bft6` history only:** Requires **Node.js >= 18** (`npm ci` is not needed; `libs/` is bundled).
-- **Full install (adds PNG frame & MP4 video export):** Requires `@napi-rs/canvas` (`npm ci`) plus `ffmpeg` built with `libx264` (on `PATH` or via `FFMPEG_PATH`):
-  ```bash
-  git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6 && npm ci
-  ```
-- **Verify setup & run 5-second smoke test:**
-  ```bash
-  node check_env.js   # or: npm run check
-  npm run test:smoke
-  ```
-- **AI Coding Agents:** Read **[`AGENTS.md`](./AGENTS.md)** first (instead of `script.js`), and see **[Section 11](#11-headless-cli-engine-batch-execution--ai-agents)** for cross-platform `ffmpeg` install commands and full CLI flags.
 
 **Inspired by:**
 * Pukatzki et al. 2006 (<https://doi.org/10.1073/pnas.0510322103>)
@@ -376,7 +357,7 @@ A cell's initial random state (e.g., its starting `replicationCooldown`) is set 
     4.  **Kin Exclusion Check:** If a preliminary target was successfully selected in the previous step, the code now checks if that target is another Attacker.
         * If it is, the **Kin Exclusion %** determines if the recognition system activates.
         * If the system activates, the **Kin Exclusion Penalty** value dictates the outcome:
-            * **Penalty ≥ 0 ("Cancel & Penalize" mode):** The shot is cancelled. If the penalty value is greater than 0, a special cooldown is applied.
+            * **Penalty ≥ 0 ("Cancel & Penalize" mode):** The shot is cancelled, the normal firing cooldown (`Fire_Cooldown_Min..Max`) is reset, and if `Penalty > 0` those additional penalty minutes are added on top of the reset cooldown.
             * **Penalty = -1 ("Smart Re-targeting" mode):** The shot is not cancelled. Instead, the Attacker attempts to find a new target by running the targeting logic again, but from a pool of neighbors that has been pre-filtered to exclude all kin. This new selection still respects the original Contact Sensing Bias strategy. If no valid non-kin targets can be found, the shot is aborted.
     5.  **Final Firing Event:** If the shot has not been aborted or cancelled, the firing event is visualized and counted. The simulation then checks the **Precision %** to determine if the shot was a "precise hit" (delivers toxins) or a "miss" (no damage).
 		* **_Example of the  firing logic:_**
@@ -693,9 +674,9 @@ You can pre-configure many aspects of the "BacFighT6" simulation by adding param
 4.  **Loading All Settings from a File URL:**
     * **Parameter:** `settingsFileURL`
     * **Value:** The full, URL-encoded web address of a settings TSV file. This file must be in the same format as the one exported by the "Download Settings (TSV)" button.
-    * **Behavior:** This loads all parameters from the specified file.
+    * **Behavior:** This loads all parameters from the specified file **first**, before individual URL overrides are applied (`Initial_Count` values in the TSV are preserved unless overridden by `preset=` or explicit `*_Initial_Count=` parameters in the URL).
         * If the file contains an `Arena_Radius` setting, its value will be applied non-destructively. It will change the arena boundary size but will not clear any existing cells on the grid.
-        * Settings from this file can be overridden by individual parameters that appear *after* it in the URL.
+        * Individual parameters in the URL override values loaded from `settingsFileURL`.
     * **Example:**
         `...?settingsFileURL=https://yourserver.com/path/my_experiment_settings.tsv`
     * **🔴 Important (File Access & CORS):** See "Important General Notes" below.
@@ -810,28 +791,13 @@ Because the CLI executes the **exact same `config.js` and `script.js`** used by 
 | Capability | Required Dependencies | Install Command |
 |---|---|---|
 | **Headless Simulation (`.tsv` metrics & `.bft6` history)** | **Node.js >= 18** only (zero external packages required; `libs/` is bundled) | `git clone https://github.com/BaslerLab/BacFighT6.git && cd BacFighT6` |
-| **Website-Identical PNG Frame Export (`headless.js` / `render.js`)** | `@napi-rs/canvas` (prebuilt Skia 2D binaries; no C++ compiler needed) | `npm ci` (or `npm install`) |
-| **MP4 Video Encoding (`-video true`)** | `@napi-rs/canvas` + **`ffmpeg`** built with `libx264` | `npm ci` + install `ffmpeg` (`PATH` or `FFMPEG_PATH`) |
+| **Website-Identical PNG Frame Export (`headless.js` / `render.js`)** | `@napi-rs/canvas` (Skia 2D engine) | `npm ci` (or `npm install`) |
+| **MP4 Video Encoding (`-video true`)** | `@napi-rs/canvas` + **`ffmpeg`** in `PATH` (`FFMPEG_PATH` supported) | `npm ci` + install `ffmpeg` |
 | **Multi-Folder Batch Summary (`universal_summary.py`)** | Python 3 (standard library only) | — |
 
-Verify prerequisites before running PNG or MP4 exports:
+Verify your environment (`Node.js >= 18`, core files, `@napi-rs/canvas`, and `ffmpeg` `libx264`) and run a 5-second smoke test:
 ```bash
-node -v                                   # v18+
-ffmpeg -version                           # any recent release
-ffmpeg -encoders 2>/dev/null | grep x264  # confirm libx264 encoder is present
-```
-
-Cross-platform installation options for Node.js and `ffmpeg` (with `libx264`):
-- **Ubuntu / Debian:** `sudo apt-get update && sudo apt-get install -y nodejs npm ffmpeg`
-- **macOS (Homebrew):** `brew install node ffmpeg`
-- **Windows (`winget`):** `winget install OpenJS.NodeJS.LTS Gyan.FFmpeg`
-- **User-space / HPC / non-root (`conda` / `mamba` / `pixi` via `conda-forge`):** `conda install -c conda-forge nodejs ffmpeg`
-
-If `ffmpeg` is installed outside `PATH` (for example in an isolated environment or custom prefix), set `FFMPEG_PATH=/path/to/ffmpeg` before running `headless.js`, `render.js`, or `run_parallel.js`.
-
-Run the environment checker and a 5-second smoke test to verify installation:
-```bash
-node check_env.js   # or: npm run check (pass --strict to require PNG + MP4 tools)
+npm run env:check   # or: node env_check.js --strict
 npm run test:smoke
 ```
 
@@ -842,9 +808,12 @@ This repository ships with built-in AI agent instructions (`AGENTS.md`, `CLAUDE.
 Example prompts you can give your coding agent after pointing it at `https://github.com/BaslerLab/BacFighT6`:
 - *"Clone `https://github.com/BaslerLab/BacFighT6`, verify the headless CLI works on a quick smoke test, and summarize what biological mechanisms it models."*
 - *"Read `AGENTS.md` and sweep `Attacker_T6SS_Kin_Exclusion_Percent` from 0 to 100% across 20 seeds in the Battle Royale preset; plot Prey survival and give me a clickable WebApp link to the best replicate."*
-- *"Design a custom `-arena` TSV with a 2-hex-wide zig-zag barrier channel guarded by Defenders, test Lytic vs. Non-Lytic T6SS across 16 seeds, and render a 1000x1000 MP4 video."*
+- *"Design a custom `-arena` TSV with a 2-hex-wide zig-zag barrier channel guarded by Defenders, test Lytic vs. Non-Lytic T6SS across 16 seeds, and render a CPRG-free 1000x1000 MP4 video."*
 
 *(Optional portable skill: copy `skills/bacfight6/` into `~/.claude/skills/` or `.agents/skills/` to let your agent bootstrap and run BacFighT6 from any working directory.)*
+
+**100-Task Agentic Scientist Benchmark ([`benchmarks/`](./benchmarks/README.md)):**
+To evaluate how well AI coding agents translate real biological questions into simulations, parameters, custom spatial arenas, and analyses without editing engine code, the repository includes a curated **100-task benchmark** across 20 scientific categories ([`benchmarks/bacfight6_100_scientist_tasks.md`](./benchmarks/bacfight6_100_scientist_tasks.md) and [`benchmarks/tasks_manifest.json`](./benchmarks/tasks_manifest.json)).
 
 ### 11.3. Single-Run Headless Simulation (`headless.js`)
 
@@ -857,19 +826,21 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 | `-output` | `<dir>` | Output directory (created automatically; default `.`) |
 | `-prefix` | `<name>` | Custom filename prefix (default `[YYMMDDHHMMSS]_[PID]`) |
 | `-winner` | `true\|false` | Stop early once <= 1 live cell type remains (default `false`) |
-| `-optimized` | `true\|false` | Load bit-exact optimizations in `optimized_functions.js` (default `true`) |
+| `-optimized` | `true\|false` | Append `optimized_functions.js` hook file (default `true`; main speedups are built into `script.js`) |
 | `-settings` | `<file.tsv>` | Load WebApp `_settings.tsv` before applying CLI URL parameter overrides |
 | `-arena` | `<file.tsv>` | Load custom hex layout (`q\tr\ttype`: `attacker`, `prey`, `defender`, `barrier`) |
+| `-params_file` | `<file.txt>` | Load URL parameter string from a file |
+| `-tsv_rate` | `<int>` | Record `_data_table.tsv` rows every N steps (decouples from `Simulation_History_Record_Rate`) |
+| `-export_final_arena` | `true\|<file.tsv>\|false` | Export final live/barrier hex layout TSV at run completion (`false` disables) |
+| `-strict` | `true\|false` | Treat unknown parameter keys and soft bound warnings as fatal errors |
 | `-images` | `true\|false` | Export `image_00000.png` sequence into `<prefix>_images/` (needs `@napi-rs/canvas`) |
 | `-imagesize` | `<px>` | Square PNG/video resolution in px (default `1000`) |
-| `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg` with `libx264`) |
+| `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg`) |
 | `-fps` | `<number>` | Video framerate in FPS (default `30`) |
 | `-vpreset` | `<name>` | `ffmpeg` x264 preset (e.g. `fast`, `medium`) |
 | `-crf` | `<int>` | `ffmpeg` CRF quality (e.g. `23`) |
 | `-vthreads` | `<int>` | `ffmpeg` thread limit (useful during concurrent video renders) |
 | `-webapp_url` | `<url>` | Base URL written into `<prefix>_webapp_link.txt` |
-
-> **Frame Sampling Note:** In headless CLI mode, PNG and MP4 frame cadence is controlled by `Simulation_History_Record_Rate` (capturing step `0`, every `N`th step, and the final step; `Simulation_Render_Rate_every_N_steps` is browser-only). Passing `Simulation_History_Record_Rate` implicitly enables `.bft6` history saving unless `Full_State_History_Enabled=false` is also specified.
 
 **Common Examples:**
 ```bash
@@ -877,25 +848,25 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 node --max-old-space-size=8192 headless.js -output out -prefix br_42 \
   "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
 
-# 2. Custom -arena TSV + URL overrides (set initial counts to 0 so random cells are not added)
+# 2. Custom -arena TSV + URL overrides (set initial counts to 0 so exported _settings.tsv stays accurate)
 node --max-old-space-size=8192 headless.js -output out -prefix arena_test -arena examples/battle_royale_arena_layout_v10.tsv -settings examples/battle_royale_settings_v10.tsv \
   "Attacker_Initial_Count=0&Prey_Initial_Count=0&Defender_Initial_Count=0&Simulation_Seed=42"
 
-# 3. MP4 video export without generating a .bft6 archive (captures every 6th step)
-node --max-old-space-size=8192 headless.js -output out -prefix movie -video true -images false -imagesize 1000 -fps 30 \
-  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"
+# 3. Clean white-canvas MP4 video (CPRG reporter turned off) while still logging 1-min TSV rows via -tsv_rate 1
+node --max-old-space-size=8192 headless.js -output out -prefix movie -video true -images false -imagesize 1000 -fps 30 -tsv_rate 1 \
+  "preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=3000&Simulation_History_Record_Rate=6&CPRG_LacZ_kcat_Units_per_min_per_LacZ=0&Prey_LacZ_Units_per_Lysis=0"
 ```
 
 ### 11.4. Offline `.bft6` History Renderer (`render.js`)
 
-Render PNG frames or H.264 MP4 videos retroactively from any `.bft6` history archive saved by either the WebApp or `headless.js`:
+Render PNG frames or H.264 MP4 videos retroactively from any `.bft6` history archive saved by either the WebApp or `headless.js` (`-rate <N>` selects every `N`th recorded frame in range, while `-step_rate <N>` filters by `step % N === 0`; both always include the final in-range frame):
 ```bash
-node render.js session.bft6 -from 0 -to 3000 -rate 5 -size 1000 -video true -fps 30
+node render.js session.bft6 -prefix clip -from 0 -to 3000 -rate 5 -size 1000 -video true -fps 30 -vpreset fast -crf 23 -vthreads 2
 ```
 
 ### 11.5. Parallel Batch Execution (`run_parallel.js` & `universal_summary.py`)
 
-Run multi-seed or parameter batches across multiple CPU cores simultaneously:
+Run multi-seed or parameter batches across multiple CPU cores simultaneously (`run_parallel.js` manages `Simulation_Seed` via `--startseed`, supports `{seed}` in `--arena` / `--prefix`, and defaults to `--winner true`; pass `--winner false` for fixed-duration trajectories):
 ```bash
 node run_parallel.js --workers 8 --iterations 32 --outdir ./batch_results \
   --params "preset=battleroyale&Simulation_Duration_Minutes=3000&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false"

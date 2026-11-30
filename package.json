@@ -1,8 +1,8 @@
 {
   "name": "bacfight6",
-  "version": "11.0.0",
+  "version": "11.0.1",
   "private": false,
-  "description": "BacFighT6 (ver. 11 - 29.11.2026): Interactive WebApp and bit-identical headless Node.js CLI simulator for T6SS-mediated bacterial interactions",
+  "description": "BacFighT6 (ver. 11.01 - 30.11.2026): Interactive WebApp and bit-identical headless Node.js CLI simulator for T6SS-mediated bacterial interactions",
   "author": "Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "check": "node check_env.js",
+    "env:check": "node env_check.js",
     "test:smoke": "node --max-old-space-size=8192 headless.js -output /tmp/bacfight6_smoke -prefix smoke \"preset=battleroyale&Simulation_Seed=42&Simulation_Duration_Minutes=200&Full_State_History_Enabled=false&Arena_State_Export_Enabled=false\"",
     "start:cli": "node --max-old-space-size=8192 headless.js"
   },

@@ -1,4 +1,4 @@
-// BacFighT6 Canvas & Video Streaming Bridge - ver. 11 (29.11.2026)
+// BacFighT6 Canvas & Video Streaming Bridge - ver. 11.01 (30.11.2026)
 // Developed by Marek Basler (https://www.biozentrum.unibas.ch/basler) with Antigravity
 // Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 
@@ -149,7 +149,7 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
         outputMp4Path
     );
 
-    const ffmpegBin = options.ffmpegPath || process.env.FFMPEG_PATH || 'ffmpeg';
+    const ffmpegBin = process.env.FFMPEG_PATH || 'ffmpeg';
     const proc = spawn(ffmpegBin, args, { stdio: ['pipe', 'ignore', 'pipe'] });
     let stderrTail = '';
     let spawnError = null;
@@ -185,7 +185,7 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
 
     function buildError(prefix) {
         if (spawnError && spawnError.code === 'ENOENT') {
-            return new Error(`ffmpeg binary ("${ffmpegBin}") not found. Install ffmpeg (with libx264) on PATH or set FFMPEG_PATH to enable MP4 video export.`);
+            return new Error(`ffmpeg binary (${ffmpegBin}) not found in PATH. Install ffmpeg or set FFMPEG_PATH to enable MP4 video export.`);
         }
         const detail = spawnError ? spawnError.message : `exit code ${exitCode}${exitSignal ? ` (${exitSignal})` : ''}`;
         return new Error(`${prefix}: ${detail}${stderrTail ? `\n${stderrTail.trim()}` : ''}`);

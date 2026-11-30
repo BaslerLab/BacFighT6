@@ -3,7 +3,7 @@ name: bacfight6
 description: Install, explain, configure, and run high-throughput spatial bacterial warfare simulations, custom hex-grid arenas, parameter sweeps, and MP4 videos using the BacFighT6 headless Node.js CLI (bit-identical to the BaslerLab BacFighT6 WebApp).
 ---
 
-# BacFighT6 Headless Simulator Skill (`ver. 11 - 29.11.2026`)
+# BacFighT6 Headless Simulator Skill (`ver. 11.01 - 30.11.2026`)
 
 *Developed by [Marek Basler](https://www.biozentrum.unibas.ch/basler) with Antigravity.*
 
@@ -17,9 +17,8 @@ cd bacfight6_repo
 ```
 *(Fallback without `git`: download `config.js`, `script.js`, `optimized_functions.js`, `headless.js`, `canvas_bridge.js`, `render.js`, `package.json`, `AGENTS.md`, and `libs/seedrandom.min.js` + `libs/msgpack.min.js` from `https://raw.githubusercontent.com/BaslerLab/BacFighT6/main/` or `https://baslerlab.github.io/BacFighT6/`.)*
 
-- Run `node check_env.js` (or `npm run check`) immediately after locating/cloning the repo to see whether core CLI, `@napi-rs/canvas`, and `ffmpeg` (`libx264`) are ready.
 - **For tabular sweeps (`.tsv` metrics only):** Node.js >= 18 is sufficient; `npm install` is **not** required.
-- **For PNG / MP4 rendering:** Run `npm ci` (or `npm install`) for `@napi-rs/canvas`, and verify `ffmpeg -version` + `libx264` (`ffmpeg -encoders 2>/dev/null | grep x264`). If `ffmpeg` is outside `PATH`, set `FFMPEG_PATH=/path/to/ffmpeg` (cross-platform install options: `apt-get install -y nodejs npm ffmpeg`, `brew install node ffmpeg`, `winget install OpenJS.NodeJS.LTS Gyan.FFmpeg`, or `conda install -c conda-forge nodejs ffmpeg`).
+- **For PNG / MP4 rendering:** Run `npm ci` (or `npm install` for `@napi-rs/canvas`) and verify with `node env_check.js --video` (`FFMPEG_PATH` override supported if `ffmpeg` is not on `PATH`).
 
 ## Step 2: Read the Parameter & Arena Reference
 Read [`AGENTS.md`](../../AGENTS.md) inside the cloned repo (instead of reading all of `script.js`) to get:
@@ -29,11 +28,10 @@ Read [`AGENTS.md`](../../AGENTS.md) inside the cloned repo (instead of reading a
 
 ## Step 3: Execute & Verify Analyses Cleanly
 1. **Single Run / Batch (`run_parallel.js` or forked `headless.js --worker`):**
-   - Put `preset=...` **before** overrides in the URL query string.
-   - Disable heavy exports during sweeps: `Full_State_History_Enabled=false&Arena_State_Export_Enabled=false&History_Buffer_Size_Limit_MB=100`.
-   - When using `-arena <layout.tsv>`, pass `Attacker_Initial_Count=0&Prey_Initial_Count=0&Defender_Initial_Count=0`.
+   - Put `preset=...` **before** overrides in the URL query string. Note `run_parallel.js` defaults to `--winner true` (pass `--winner false` for fixed-duration trajectories) and automatically assigns `Simulation_Seed` from `--startseed`.
+   - Disable heavy exports during sweeps: `Full_State_History_Enabled=false&Arena_State_Export_Enabled=false&History_Buffer_Size_Limit_MB=100` (use `-tsv_rate 1` to keep 1-min TSV rows during sparse `.bft6`/video runs, `-params_file` for very long URL strings, `-strict true` to promote warnings/unknown keys into errors, and `-export_final_arena true` for serial-passage layouts).
+   - When using `-arena <layout.tsv>` (note: any pre-placed cell or barrier sets `simState.cells.size > 0` and suppresses random spawning, whereas an empty TSV does not), pass `Attacker_Initial_Count=0&Prey_Initial_Count=0&Defender_Initial_Count=0` so exported `_settings.tsv` and `_webapp_link.txt` stay clean.
 2. **MP4 Video Rendering:**
-   - Frame cadence in headless CLI mode is controlled by `Simulation_History_Record_Rate` (not `Simulation_Render_Rate_every_N_steps`, which is browser-only), capturing step `0`, every `N`th step, and the final step.
-   - Pass `Full_State_History_Enabled=false&Arena_State_Export_Enabled=false` unless you also want a `.bft6` archive.
-   - If no cadence is specified, set `Simulation_History_Record_Rate` to `Math.max(1, Math.ceil(Duration / 500))` and pass `-video true -images false -imagesize <px> -fps <N>` (default `1000` px, `30` fps).
+   - Append `CPRG_LacZ_kcat_Units_per_min_per_LacZ=0&Prey_LacZ_Units_per_Lysis=0` unless studying CPRG dye kinetics.
+   - Set `Simulation_History_Record_Rate` to `Math.max(1, Math.ceil(Duration / 500))` and pass `-video true -images false -imagesize 1000 -fps 30`.
 3. **Share Reproducible Links:** Read `*_webapp_link.txt` (or build `https://baslerlab.github.io/BacFighT6/index.html?...`) so the user can open any discovered regime interactively in their browser.
