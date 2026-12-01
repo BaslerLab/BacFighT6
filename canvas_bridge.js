@@ -120,6 +120,8 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
     const threadCount = (options.threads !== undefined && options.threads !== null && Number.isFinite(Number(options.threads)) && Number(options.threads) > 0)
         ? String(options.threads)
         : null;
+    const rawPixFmt = options.pixFmt ? String(options.pixFmt).trim() : '';
+    const pixFmt = (rawPixFmt && /^[a-z0-9_]+$/i.test(rawPixFmt)) ? rawPixFmt : 'yuv420p';
     const args = [
         '-y'
     ];
@@ -143,7 +145,7 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
         args.push('-threads', threadCount);
     }
     args.push(
-        '-pix_fmt', 'yuv420p',
+        '-pix_fmt', pixFmt,
         '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
         '-movflags', '+faststart',
         outputMp4Path
@@ -158,16 +160,28 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
     let exitSignal = null;
     let finalized = false;
 
+    function unlinkPartialOutput() {
+        try {
+            if (fs.existsSync(outputMp4Path)) {
+                fs.unlinkSync(outputMp4Path);
+            }
+        } catch (_) {}
+    }
+
     const closePromise = new Promise((resolve) => {
         proc.on('error', (err) => {
             spawnError = err;
             closed = true;
+            unlinkPartialOutput();
             resolve();
         });
         proc.on('close', (code, signal) => {
             closed = true;
             exitCode = code;
             exitSignal = signal;
+            if (spawnError || code !== 0) {
+                unlinkPartialOutput();
+            }
             resolve();
         });
     });
@@ -195,6 +209,7 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
         outputPath: outputMp4Path,
         async writeFrame(pngBuffer) {
             if (spawnError || closed) {
+                unlinkPartialOutput();
                 throw buildError('ffmpeg video writer failed');
             }
             const ok = proc.stdin.write(pngBuffer);
@@ -206,11 +221,13 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
                     };
                     const onClose = () => {
                         cleanup();
+                        unlinkPartialOutput();
                         reject(buildError('ffmpeg closed unexpectedly while writing frame'));
                     };
                     const onError = (err) => {
                         if (!spawnError) spawnError = err;
                         cleanup();
+                        unlinkPartialOutput();
                         reject(buildError('ffmpeg stdin error'));
                     };
                     function cleanup() {
@@ -232,8 +249,28 @@ function createFfmpegVideoWriter(outputMp4Path, fps = 30, options = {}) {
             }
             await closePromise;
             if (spawnError || exitCode !== 0) {
+                unlinkPartialOutput();
                 throw buildError('ffmpeg failed to encode video');
             }
+        },
+        async abort() {
+            if (finalized) {
+                unlinkPartialOutput();
+                return;
+            }
+            finalized = true;
+            try {
+                if (proc.stdin && !proc.stdin.destroyed) {
+                    proc.stdin.destroy();
+                }
+            } catch (_) {}
+            try {
+                if (!closed) {
+                    proc.kill('SIGTERM');
+                }
+            } catch (_) {}
+            await closePromise;
+            unlinkPartialOutput();
         }
     };
 }

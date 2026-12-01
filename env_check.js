@@ -32,9 +32,10 @@ function checkCoreFiles() {
 
 function checkCanvas() {
     try {
+        const resolved = require.resolve('@napi-rs/canvas');
         const mod = require('@napi-rs/canvas');
         if (mod && typeof mod.createCanvas === 'function') {
-            return { ok: true, detail: '@napi-rs/canvas loaded' };
+            return { ok: true, detail: '@napi-rs/canvas loaded', resolved };
         }
         return { ok: false, detail: '@napi-rs/canvas loaded without createCanvas()' };
     } catch (err) {
@@ -104,6 +105,8 @@ if (!canvasCheck.ok) {
     console.log('\nTo enable PNG / MP4 rendering:');
     console.log('  npm ci   # or: npm install');
     console.log(`  (Detail: ${canvasCheck.detail})`);
+} else {
+    console.log(`\ncanvas module:    ${canvasCheck.resolved}`);
 }
 
 if (!ffmpegCheck.ok) {
@@ -114,7 +117,7 @@ if (!ffmpegCheck.ok) {
     console.log('  - Windows:         winget install Gyan.FFmpeg');
     console.log('  - conda/mamba/pixi: conda install -c conda-forge ffmpeg');
 } else {
-    console.log(`\nffmpeg binary:    ${ffmpegCheck.bin} (libx264 available)`);
+    console.log(`ffmpeg binary:    ${ffmpegCheck.bin} (libx264 available)`);
 }
 
 if (!coreReady) {

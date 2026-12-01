@@ -29,6 +29,7 @@ Options:
   -vpreset <preset>     ffmpeg x264 encoding preset (e.g. fast, medium)
   -crf <N>              ffmpeg CRF quality factor (e.g. 23)
   -vthreads <N>         ffmpeg encoder thread count
+  -pix_fmt <fmt>        ffmpeg pixel format (default: yuv420p; e.g. yuv444p)
   -h, --help            Show this help message
 `);
 }
@@ -56,6 +57,7 @@ let fpsFlag = null;
 let videoPresetFlag = null;
 let videoCrfFlag = null;
 let videoThreadsFlag = null;
+let videoPixFmtFlag = null;
 let rawUrlStr = '';
 
 for (let i = 2; i < process.argv.length; i++) {
@@ -98,6 +100,8 @@ for (let i = 2; i < process.argv.length; i++) {
     } else if (flag === '-vthreads' && i + 1 < process.argv.length) {
         const v = parseInt(process.argv[++i], 10);
         if (!Number.isNaN(v) && v > 0) videoThreadsFlag = v;
+    } else if (flag === '-pix_fmt' && i + 1 < process.argv.length) {
+        videoPixFmtFlag = process.argv[++i];
     } else if (!rawArg.startsWith('-') && !bft6Path && rawArg.toLowerCase().endsWith('.bft6')) {
         bft6Path = rawArg;
     } else if (!rawArg.startsWith('-') && rawArg.includes('=')) {
@@ -244,7 +248,8 @@ global.__renderOptions = {
     videoFps,
     videoPresetFlag,
     videoCrfFlag,
-    videoThreadsFlag
+    videoThreadsFlag,
+    videoPixFmtFlag
 };
 
 const configCode = fs.readFileSync(path.join(__dirname, 'config.js'), 'utf8');
@@ -358,7 +363,8 @@ async function runRender() {
                     videoWriter = canvasBridge.createFfmpegVideoWriter(videoOutputPath, opts.videoFps, {
                         preset: opts.videoPresetFlag,
                         crf: opts.videoCrfFlag,
-                        threads: opts.videoThreadsFlag
+                        threads: opts.videoThreadsFlag,
+                        pixFmt: opts.videoPixFmtFlag
                     });
                 }
 
@@ -415,7 +421,7 @@ async function runRender() {
         }
     } catch (err) {
         if (videoWriter) {
-            try { await videoWriter.finalize(); } catch (_) {}
+            try { await videoWriter.abort(); } catch (_) {}
         }
         throw err;
     }

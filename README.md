@@ -370,8 +370,8 @@ A cell's initial random state (e.g., its starting `replicationCooldown`) is set 
 * **T6SS Effectors (vs Prey/Defenders):** Parameters define `NL Units/Hit`, `NL Delivery Chance %`, `L Units/Hit`, and `L Delivery Chance %` when attacking Prey or Defenders.
 * **Sensitivity (to Defender Attack):** Attackers have their own thresholds (`NL Die Thresh.`, `L Lyse Thresh.`, `Base Lysis Delay`) for damage received from Defender attacks. They do not have % resistance values like Prey/Defenders.
 * **Sensitivity & Resistance vs. Prey Toxin:**
-    * `NL Resist. (%)` and `L Resist. (%)`: Chance (0-100%) to completely ignore NL or L toxin absorbed from a local grid cell in a step.
-    * `NL Absorp. (%)` and `L Absorp. (%)`: Percentage of local grid-based Prey toxin absorbed by the Attacker cell in each step.
+    * `NL Resist. (%)` and `L Resist. (%)`: Chance (0-100%) per step to ignore environmental NL or L toxin on that hex (when resisted, **no toxin is absorbed or depleted from the grid**, so 100%-resistant cells do not drain environmental toxin).
+    * `NL Absorp. (%)` and `L Absorp. (%)`: Percentage of local grid-based Prey toxin absorbed (and removed from the grid) by the Attacker cell when the resistance roll fails.
     * `NL Die Thresh.` and `L Lyse Thresh.`: The cumulative Prey toxin units (absorbed from the grid) required to kill (growth arrest) or lyse the Attacker cell.
 
 ### 6.3. Prey Cells
@@ -395,7 +395,7 @@ A cell's initial random state (e.g., its starting `replicationCooldown`) is set 
 * **Toxin Production & Release:** Prey cells can synthesize their own bacteriocin toxins (Bacteriocin NL and L) to damage or compete against rival cell types.
     * **Release Modes:**
         * *Continuous (Standard) Release:* Toxins are secreted directly and continuously into the local grids (`preyToxinNLGrid` and `preyToxinLGrid`) at each step. Cells only start toxin production stochastically based on the **Stochastic Start Prob.** (which defaults to 0). Upon starting production, each cell chooses a target limit (max production) randomly from the configured range (200-1000). While producing, cell division is arrested, and the cell is visually marked with a **small mid-green center dot**. Once the cumulative toxin produced reaches its target limit, production is disabled and the cell returns to normal growth and division.
-        * *Lysis-Dependent Release:* Toxins are accumulated internally (`internalPreyToxinNL` and `internalPreyToxinL`). Once the sum of accumulated internal toxins reaches the cell's individual **Lysis Threshold** (a random value chosen within a configured range exactly once when the cell is first activated as a producer), the cell lyses (dies and bursts), dumping its accumulated internal toxins onto the hex grid. Toxin-producing cells halt cell division while producing. If a cell divides (if production is inactive), any accumulated internal toxins are split equally (halved and rounded down to the nearest integer) between the parent and daughter cells. If a cell is lysed by attackers' T6SS before hitting its own threshold, its accumulated internal toxins are still successfully released.
+        * *Lysis-Dependent Release:* Toxins are accumulated internally (`internalPreyToxinNL` and `internalPreyToxinL`). Once the sum of accumulated internal toxins reaches the cell's individual **Lysis Threshold** (a random value chosen within a configured range exactly once when the cell is first activated as a producer), the cell lyses (dies and bursts), dumping its accumulated internal toxins onto the hex grid. Committed toxin-producing cells halt cell division immediately (`canReplicate()` returns `false`) while producing. If a cell is lysed by attackers' T6SS before hitting its own threshold, its accumulated internal toxins are still successfully released.
         * *Lysis Visualization:* Prey cells with accumulated internal toxins (in lysis-dependent mode) are drawn with a green inner circle that darkens as they approach the lysis threshold. Continuous producers are drawn with a small, static mid-green center dot.
     * **Activation Mechanisms (Trigger Modes):**
 		* *Standard / Stochastic:* Prey cells start with toxin production turned OFF by default. At each simulation minute, live cells have a chance to activate toxin synthesis governed stochastically by the **Stochastic Start Prob. (%/min)**. **Note:** If this probability is left at 0%, no toxins will ever be synthesized under this mode.
@@ -416,12 +416,12 @@ A cell's initial random state (e.g., its starting `replicationCooldown`) is set 
 * **Random Firing (`attemptDefenderRandomFire`):**
     * Defenders can also fire proactively if their `t6ssRandomFireCooldownTimer` is 0.
     * `Rand. Fire CD (min-max)`: Cooldown range after a random firing event.
-    * `Rand. Fire %`: Chance per step (if not on cooldown) to fire one shot at a randomly chosen adjacent cell (Attacker, Prey, or another Defender).
+    * `Rand. Fire %`: Chance per step (if not on cooldown) to fire one shot in one of the 6 uniformly chosen axial directions (hitting whatever Attacker, Prey, Defender, or Barrier occupies that neighbor hex, or firing into empty space if unoccupied).
 * **T6SS Effectors (vs Attackers/Prey):** Parameters define `NL Units/Hit`, `NL Delivery Chance %`, `L Units/Hit`, and `L Delivery Chance %` for their attacks.
 * **Sensitivity (to Attacker Attack):** Defenders have their own thresholds and resistance values against Attacker toxins.
 * **Sensitivity & Resistance vs. Prey Toxin:**
-    * `NL Resist. (%)` and `L Resist. (%)`: Chance (0-100%) to completely ignore NL or L toxin absorbed from a local grid cell in a step.
-    * `NL Absorp. (%)` and `L Absorp. (%)`: Percentage of local grid-based Prey toxin absorbed by the Defender cell in each step.
+    * `NL Resist. (%)` and `L Resist. (%)`: Chance (0-100%) per step to ignore environmental NL or L toxin on that hex (when resisted, **no toxin is absorbed or depleted from the grid**, so 100%-resistant cells do not drain environmental toxin).
+    * `NL Absorp. (%)` and `L Absorp. (%)`: Percentage of local grid-based Prey toxin absorbed (and removed from the grid) by the Defender cell when the resistance roll fails.
     * `NL Die Thresh.` and `L Lyse Thresh.`: The cumulative Prey toxin units (absorbed from the grid) required to kill (growth arrest) or lyse the Defender cell.
 * **Defender vs. Defender Interaction:** Defenders are **immune to toxin damage** from other Defender cells (they don't accumulate NL/L units from them). However, they **do sense these hits** and can initiate retaliation against the attacking Defender based on their `Sense Chance`.
 
@@ -833,6 +833,7 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 | `-tsv_rate` | `<int>` | Record `_data_table.tsv` rows every N steps (decouples from `Simulation_History_Record_Rate`) |
 | `-export_final_arena` | `true\|<file.tsv>\|false` | Export final live/barrier hex layout TSV at run completion (`false` disables) |
 | `-strict` | `true\|false` | Treat unknown parameter keys and soft bound warnings as fatal errors |
+| `-verbose` | `true\|false` | Print diagnostic RNG reset and init logs in CLI mode (default `false`) |
 | `-images` | `true\|false` | Export `image_00000.png` sequence into `<prefix>_images/` (needs `@napi-rs/canvas`) |
 | `-imagesize` | `<px>` | Square PNG/video resolution in px (default `1000`) |
 | `-video` | `true\|false` | Encode `<prefix>_video.mp4` via `ffmpeg` (needs `@napi-rs/canvas` + `ffmpeg`) |
@@ -840,6 +841,7 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 | `-vpreset` | `<name>` | `ffmpeg` x264 preset (e.g. `fast`, `medium`) |
 | `-crf` | `<int>` | `ffmpeg` CRF quality (e.g. `23`) |
 | `-vthreads` | `<int>` | `ffmpeg` thread limit (useful during concurrent video renders) |
+| `-pix_fmt` | `<fmt>` | `ffmpeg` pixel format (default `yuv420p`; e.g. `yuv444p` for crisp 1px lines) |
 | `-webapp_url` | `<url>` | Base URL written into `<prefix>_webapp_link.txt` |
 
 **Common Examples:**

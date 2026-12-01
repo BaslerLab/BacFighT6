@@ -29,6 +29,7 @@ let PREFIX_FLAG = null;
 let VPRESET_FLAG = null;
 let CRF_FLAG = null;
 let VTHREADS_FLAG = null;
+let PIX_FMT_FLAG = null;
 let WEBAPP_URL_FLAG = null;
 let STRICT_FLAG = null;
 let TSV_RATE_FLAG = null;
@@ -52,7 +53,7 @@ function printHelp() {
         '  --arena <file_{seed}.tsv>  Load arena TSV (supports {seed} placeholder)',
         '  --prefix <name>            Filename prefix (supports {seed}; default appends _seed<N>)',
         '  --tsv_rate <N>             Record _data_table.tsv rows every N steps',
-        '  --export_final_arena <true|file>  Export final live/barrier hex layout TSV',
+        '  --export_final_arena <true|file.tsv|false>  Export final live/barrier hex layout TSV',
         '  --strict <true|false>      Treat config warnings as fatal errors',
         '  --images <true|false>      Save PNG frames',
         '  --imagesize <px>           Image/video resolution in px',
@@ -61,6 +62,7 @@ function printHelp() {
         '  --vpreset <preset>         ffmpeg x264 preset',
         '  --crf <N>                  ffmpeg CRF quality',
         '  --vthreads <N>             ffmpeg thread count',
+        '  --pix_fmt <fmt>            ffmpeg pixel format (default yuv420p; e.g. yuv444p)',
         '  --webapp_url <url>         Base WebApp URL for _webapp_link.txt'
     ].join('\n'));
 }
@@ -88,6 +90,7 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === '--vpreset' && args[i+1]) VPRESET_FLAG = args[++i];
     else if (args[i] === '--crf' && args[i+1]) CRF_FLAG = args[++i];
     else if (args[i] === '--vthreads' && args[i+1]) VTHREADS_FLAG = args[++i];
+    else if (args[i] === '--pix_fmt' && args[i+1]) PIX_FMT_FLAG = args[++i];
     else if (args[i] === '--webapp_url' && args[i+1]) WEBAPP_URL_FLAG = args[++i];
     else if (args[i] === '--strict' && args[i+1]) STRICT_FLAG = args[++i];
     else if (args[i] === '--tsv_rate' && args[i+1]) TSV_RATE_FLAG = args[++i];
@@ -283,6 +286,7 @@ function buildJobArgv(currentSeed) {
     if (VPRESET_FLAG !== null) jobArgs.push('-vpreset', VPRESET_FLAG);
     if (CRF_FLAG !== null) jobArgs.push('-crf', CRF_FLAG);
     if (VTHREADS_FLAG !== null) jobArgs.push('-vthreads', VTHREADS_FLAG);
+    if (PIX_FMT_FLAG !== null) jobArgs.push('-pix_fmt', PIX_FMT_FLAG);
     if (WEBAPP_URL_FLAG !== null) jobArgs.push('-webapp_url', WEBAPP_URL_FLAG);
     if (STRICT_FLAG !== null) jobArgs.push('-strict', STRICT_FLAG);
     if (TSV_RATE_FLAG !== null) jobArgs.push('-tsv_rate', TSV_RATE_FLAG);

@@ -1689,7 +1689,13 @@
 		const currentSeed = document.getElementById('simulationSeedInput').value;
 		params.append('Simulation_Seed', currentSeed);
 
-		// 2. Capture All Other Settings (Only if different from Default)
+		const ALWAYS_INCLUDE_LINK_PARAMS = new Set([
+			'Attacker_Initial_Count',
+			'Prey_Initial_Count',
+			'Defender_Initial_Count'
+		]);
+
+		// 2. Capture All Other Settings (Emit if different from Default or required for exact count replay)
 		for (const [paramName, elementId] of Object.entries(parameterToElementIdMap)) {
 			// Skip Seed (handled above)
 			if (paramName === 'Simulation_Seed') continue;
@@ -1710,8 +1716,8 @@
 			// Retrieve Default Value
 			const defaultValue = SIMULATION_DEFAULTS[paramName];
 
-			// logic: If the UI value differs from the default, add it to the URL
-			if (currentValue !== defaultValue && defaultValue !== undefined) {
+			// Add to URL if value differs from default or is required to preserve exact counts under presets/radius changes
+			if (defaultValue !== undefined && (currentValue !== defaultValue || ALWAYS_INCLUDE_LINK_PARAMS.has(paramName))) {
 				params.append(paramName, currentValue);
 			}
 		}
@@ -1883,7 +1889,9 @@
 		// Reset the draw count and update the UI
 		simState.rngDrawCount = 0;
 		updateSyncAndRngButtons();
-		console.warn(`--- RNG RESET with seed: "${seed}" ---`);
+		if (!globalThis.__HEADLESS_CLI__ || globalThis.__cliVerboseFlag) {
+			console.warn(`--- RNG RESET with seed: "${seed}" ---`);
+		}
 	}
 
 	// generate a random 6-digit seed
@@ -9366,7 +9374,9 @@ async function initializeSimulationCore() {
         }
     } else {
         // Standard parameter processing (only if no sessionFileURL)
-        console.log("No sessionFileURL found, processing other URL parameters...");
+        if (!globalThis.__HEADLESS_CLI__ || globalThis.__cliVerboseFlag) {
+            console.log("No sessionFileURL found, processing other URL parameters...");
+        }
         let configModifiedByUrl = false;
         let hasExplicitCellCounts = false;
         const unknownUrlKeys = [];
@@ -9374,7 +9384,7 @@ async function initializeSimulationCore() {
         const knownMetaUrlKeys = new Set([
             'preset', 'settingsFileURL', 'arenaFileURL', 'sessionFileURL', 'cellsData',
             'Data_Table_Record_Rate', 'Video_Export_Enabled', 'Video_Export_FPS',
-            'Video_Export_Preset', 'Video_Export_CRF'
+            'Video_Export_Preset', 'Video_Export_CRF', 'Video_Export_Pix_Fmt'
         ]);
 
         // Load settingsFileURL FIRST so explicit URL parameters override it identically in Browser and CLI
@@ -9450,7 +9460,9 @@ async function initializeSimulationCore() {
         }
 
         if (configModifiedByUrl) {
-            console.log("Finalizing UI state after processing URL parameters.");
+            if (!globalThis.__HEADLESS_CLI__ || globalThis.__cliVerboseFlag) {
+                console.log("Finalizing UI state after processing URL parameters.");
+            }
 
             if (!hasExplicitCellCounts && simState.activePresetConfig && simState.activePresetConfig.group && simState.activePresetConfig.group !== 'custom') {
                 const currentRadius = parseInt(arenaGridRadiusInput.value, 10);
@@ -9476,6 +9488,19 @@ async function initializeSimulationCore() {
             }
             updateConfigFromUI(true);
 			simState.remainingCPRGSubstrate = simState.config.cprg.initialSubstrate;
+
+            if (globalThis.__HEADLESS_CLI__ && typeof validateSimulationConfig === 'function') {
+                const earlyValidation = validateSimulationConfig(simState.config, {
+                    strict: Boolean(globalThis.cliStrictFlag),
+                    unknownKeys: [...unknownUrlKeys, ...unknownTsvKeys],
+                    unknownPreset: unknownPresetName,
+                    hasCustomArenaCells: simState.cells.size > 0 && Boolean(globalThis.__cliArenaFilePath || urlParams.has('cellsData') || urlParams.has('arenaFileURL'))
+                });
+                globalThis.__earlyValidationResult = earlyValidation;
+                if (earlyValidation.errors.length > 0) {
+                    return;
+                }
+            }
 
             const preRadius = simState.config.hexGridActualRadius;
             if (!Number.isInteger(preRadius) || preRadius < 1) {

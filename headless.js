@@ -56,6 +56,10 @@ global.cliVideoFpsFlag = null;
 global.cliVideoPresetFlag = null;
 global.cliVideoCrfFlag = null;
 global.cliVideoThreadsFlag = null;
+global.cliVideoPixFmtFlag = null;
+global.cliVerboseFlag = false;
+globalThis.__cliVerboseFlag = false;
+globalThis.__earlyValidationResult = null;
 global.cliStrictFlag = false;
 global.__cliTsvRateFlag = null;
 global.cliExportFinalArenaFlag = null;
@@ -93,6 +97,10 @@ function applyCliArgs(argvList) {
     global.cliVideoPresetFlag = null;
     global.cliVideoCrfFlag = null;
     global.cliVideoThreadsFlag = null;
+    global.cliVideoPixFmtFlag = null;
+    global.cliVerboseFlag = false;
+    globalThis.__cliVerboseFlag = false;
+    globalThis.__earlyValidationResult = null;
     global.cliStrictFlag = false;
     global.__cliTsvRateFlag = null;
     global.cliExportFinalArenaFlag = null;
@@ -111,24 +119,26 @@ function applyCliArgs(argvList) {
                 'BacFighT6 Headless CLI (ver. 11.01 - 30.11.2026)',
                 'Usage: node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Params"',
                 'Options:',
-                '  -output <dir>              Output directory (default .)',
-                '  -prefix <name>             Custom output file prefix',
-                '  -winner <true|false>       Stop early when <= 1 live strain remains (default false)',
-                '  -optimized <true|false>    Load optimized_functions.js (default true)',
-                '  -settings <file.tsv>       Load WebApp _settings.tsv before applying URL overrides',
-                '  -arena <file.tsv>          Load custom hex layout TSV (q\\tr\\ttype)',
-                '  -params_file <file.txt>    Load URL parameter string from a file',
-                '  -tsv_rate <N>              Record _data_table.tsv rows every N steps (default Simulation_History_Record_Rate)',
-                '  -export_final_arena <true|file.tsv>  Export final live/barrier hex layout TSV',
-                '  -strict <true|false>       Treat configuration/physiological warnings as fatal errors',
-                '  -images <true|false>       Export image_XXXXX.png frames',
-                '  -imagesize <px>            Image/video width & height in px (default 1000)',
-                '  -video <true|false>        Encode <prefix>_video.mp4 via ffmpeg',
-                '  -fps <N>                   Video FPS (default 30)',
-                '  -vpreset <preset>          ffmpeg x264 preset',
-                '  -crf <N>                   ffmpeg CRF quality',
-                '  -vthreads <N>              ffmpeg thread count',
-                '  -webapp_url <url>          Base URL for _webapp_link.txt'
+                '  -output <dir>                        Output directory (default .)',
+                '  -prefix <name>                       Custom output file prefix',
+                '  -winner <true|false>                 Stop early when <= 1 live strain remains (default false)',
+                '  -optimized <true|false>              Load optimized_functions.js (default true)',
+                '  -settings <file.tsv>                 Load WebApp _settings.tsv before applying URL overrides',
+                '  -arena <file.tsv>                    Load custom hex layout TSV (q\\tr\\ttype)',
+                '  -params_file <file.txt>              Load URL parameter string from a file',
+                '  -tsv_rate <N>                        Record _data_table.tsv rows every N steps (default Simulation_History_Record_Rate)',
+                '  -export_final_arena <true|file.tsv|false>  Export final live/barrier hex layout TSV',
+                '  -strict <true|false>                 Treat configuration/physiological warnings as fatal errors',
+                '  -verbose <true|false>                Print diagnostic RNG/DEBUG logs in CLI mode (default false)',
+                '  -images <true|false>                 Export image_XXXXX.png frames',
+                '  -imagesize <px>                      Image/video width & height in px (default 1000)',
+                '  -video <true|false>                  Encode <prefix>_video.mp4 via ffmpeg',
+                '  -fps <N>                             Video FPS (default 30)',
+                '  -vpreset <preset>                    ffmpeg x264 preset',
+                '  -crf <N>                             ffmpeg CRF quality',
+                '  -vthreads <N>                        ffmpeg thread count',
+                '  -pix_fmt <fmt>                       ffmpeg pixel format (default yuv420p; e.g. yuv444p)',
+                '  -webapp_url <url>                    Base URL for _webapp_link.txt'
             ].join('\n'));
             process.exit(0);
         } else if (flag === '-worker') {
@@ -143,6 +153,9 @@ function applyCliArgs(argvList) {
             global.useOptimized = argvList[++i].toLowerCase() !== 'false';
         } else if (flag === '-strict' && i + 1 < argvList.length) {
             global.cliStrictFlag = parseBoolArg(argvList[++i]);
+        } else if (flag === '-verbose' && i + 1 < argvList.length) {
+            global.cliVerboseFlag = parseBoolArg(argvList[++i]);
+            globalThis.__cliVerboseFlag = global.cliVerboseFlag;
         } else if (flag === '-tsv_rate' && i + 1 < argvList.length) {
             const parsedRate = parseInt(argvList[++i], 10);
             if (!Number.isNaN(parsedRate) && parsedRate >= 1) {
@@ -205,6 +218,8 @@ function applyCliArgs(argvList) {
             if (!Number.isNaN(parsedThreads) && parsedThreads > 0) {
                 global.cliVideoThreadsFlag = parsedThreads;
             }
+        } else if (flag === '-pix_fmt' && i + 1 < argvList.length) {
+            global.cliVideoPixFmtFlag = argvList[++i];
         } else if (flag === '-webapp_url' && i + 1 < argvList.length) {
             global.cliWebAppBaseUrl = argvList[++i];
         } else {
@@ -757,20 +772,27 @@ async function runCLI() {
     // Prevent UI banner/toast clear timers registered during init from keeping Node alive for 6s on exit
     global.setTimeout = (fn, delay) => { };
 
-    console.log("DEBUG: Calling initializeSimulationCore...");
+    if (global.cliVerboseFlag) {
+        console.log("DEBUG: Calling initializeSimulationCore...");
+    }
+    globalThis.__earlyValidationResult = null;
     await initializeSimulationCore();
 
     const urlInfo = globalThis.__lastUrlValidationInfo || { unknownUrlKeys: [], unknownPresetName: null, unknownTsvKeys: [] };
     const urlMapEarly = global.__cliUrlParamMap || {};
     const hasCustomArenaCells = simState.cells.size > 0 && Boolean(global.__cliArenaFilePath || urlMapEarly.cellsData || urlMapEarly.arenaFileURL);
     const unknownAll = [...(urlInfo.unknownUrlKeys || []), ...(urlInfo.unknownTsvKeys || [])];
-    if (typeof validateSimulationConfig === 'function') {
-        const validation = validateSimulationConfig(simState.config, {
-            strict: Boolean(global.cliStrictFlag),
-            unknownKeys: unknownAll,
-            unknownPreset: urlInfo.unknownPresetName,
-            hasCustomArenaCells: hasCustomArenaCells
-        });
+    const validation = globalThis.__earlyValidationResult
+        ? globalThis.__earlyValidationResult
+        : (typeof validateSimulationConfig === 'function'
+            ? validateSimulationConfig(simState.config, {
+                strict: Boolean(global.cliStrictFlag),
+                unknownKeys: unknownAll,
+                unknownPreset: urlInfo.unknownPresetName,
+                hasCustomArenaCells: hasCustomArenaCells
+            })
+            : null);
+    if (validation) {
         for (const w of validation.warnings) {
             console.warn("[Warning] " + w);
         }
@@ -787,7 +809,9 @@ async function runCLI() {
         rebuildNeighborCache(simState.config.hexGridActualRadius);
     }
 
-    console.log("DEBUG: initializeSimulationCore finished!");
+    if (global.cliVerboseFlag) {
+        console.log("DEBUG: initializeSimulationCore finished!");
+    }
 
     const totalMinutes = simState.config.simulationControl.totalSimulationMinutes;
     if (!totalMinutes || totalMinutes <= 0) {
@@ -878,6 +902,17 @@ async function runCLI() {
 
     const videoThreads = global.cliVideoThreadsFlag;
 
+    let videoPixFmt = null;
+    if (Object.prototype.hasOwnProperty.call(settingsMap, 'Video_Export_Pix_Fmt')) {
+        videoPixFmt = String(settingsMap.Video_Export_Pix_Fmt).trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(urlMap, 'Video_Export_Pix_Fmt')) {
+        videoPixFmt = String(urlMap.Video_Export_Pix_Fmt).trim();
+    }
+    if (global.cliVideoPixFmtFlag !== null) {
+        videoPixFmt = global.cliVideoPixFmtFlag;
+    }
+
     __cliSavePngs = savePngs;
     __cliSaveVideo = saveVideo;
     __cliImageExportActive = savePngs || saveVideo;
@@ -911,6 +946,12 @@ async function runCLI() {
         const currentSeed = document.getElementById('simulationSeedInput').value;
         params.append('Simulation_Seed', currentSeed);
 
+        const ALWAYS_INCLUDE_LINK_PARAMS = new Set([
+            'Attacker_Initial_Count',
+            'Prey_Initial_Count',
+            'Defender_Initial_Count'
+        ]);
+
         for (const [paramName, elementId] of Object.entries(parameterToElementIdMap)) {
             if (paramName === 'Simulation_Seed') continue;
             const element = document.getElementById(elementId);
@@ -922,7 +963,7 @@ async function runCLI() {
             } else if (paramName === 'Image_Export_Size_px') {
                 currentValue = simState.imageExportResolution.width;
             } else if (paramName === 'Full_State_History_Enabled') {
-                currentValue = simState.config.historyEnabled;
+                currentValue = hasExplicitHistoryFlag ? simState.config.historyEnabled : element.checked;
             } else if (element.type === 'checkbox') {
                 currentValue = element.checked;
             } else {
@@ -931,7 +972,7 @@ async function runCLI() {
             }
 
             const defaultValue = SIMULATION_DEFAULTS[paramName];
-            if (currentValue !== defaultValue && defaultValue !== undefined) {
+            if (defaultValue !== undefined && (currentValue !== defaultValue || ALWAYS_INCLUDE_LINK_PARAMS.has(paramName))) {
                 params.append(paramName, currentValue);
             }
         }
@@ -982,9 +1023,10 @@ async function runCLI() {
             __cliVideoWriter = canvasBridge.createFfmpegVideoWriter(videoPath, videoFps, {
                 preset: videoPreset,
                 crf: videoCrf,
-                threads: videoThreads
+                threads: videoThreads,
+                pixFmt: videoPixFmt
             });
-            console.log("MP4 Video Export Enabled (" + simState.imageExportResolution.width + "x" + simState.imageExportResolution.height + " @ " + videoFps + " fps" + (videoPreset ? (", preset=" + videoPreset) : "") + (videoCrf !== null ? (", crf=" + videoCrf) : "") + ") -> " + videoPath);
+            console.log("MP4 Video Export Enabled (" + simState.imageExportResolution.width + "x" + simState.imageExportResolution.height + " @ " + videoFps + " fps" + (videoPreset ? (", preset=" + videoPreset) : "") + (videoCrf !== null ? (", crf=" + videoCrf) : "") + (videoPixFmt ? (", pix_fmt=" + videoPixFmt) : "") + ") -> " + videoPath);
         }
     } else {
         simState.saveImagesEnabled = false;
@@ -1021,108 +1063,121 @@ async function runCLI() {
     let winnerDecidedStep = null;
     let exactWinnerString = null;
 
-    while (simState.simulationStepCount <= totalMinutes && simState.isRunning) {
-        const offloadMask = runSimulationStepCore();
-        if (offloadMask & 1) {
-            await offloadHistoryToDB();
-        }
-        if (__cliVideoWriter) {
-            await __cliVideoWritePromise;
-        }
+    try {
+        while (simState.simulationStepCount <= totalMinutes && simState.isRunning) {
+            const offloadMask = runSimulationStepCore();
+            if (offloadMask & 1) {
+                await offloadHistoryToDB();
+            }
+            if (__cliVideoWriter) {
+                await __cliVideoWritePromise;
+            }
 
-        const lastData = simState.historicalData[simState.historicalData.length - 1];
+            const lastData = simState.historicalData[simState.historicalData.length - 1];
 
-        // 1. O(1) Winner Detection exploiting alphabetical partition ('attacker' < 'barrier' < 'defender' < 'prey')
-        if (winnerDecidedStep === null) {
-            const activeArr = simState.cells.sortedActiveCells;
-            const len = activeArr.length;
-            const currentGridRadius = simState.config.hexGridActualRadius;
-            const allIn = simState.cells.allInBounds;
-            let firstLive = null;
-            let firstIdx = -1;
-            for (let i = 0; i < len; i++) {
-                const c = activeArr[i];
-                if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
-                    firstLive = c;
-                    firstIdx = i;
+            // 1. O(1) Winner Detection exploiting alphabetical partition ('attacker' < 'barrier' < 'defender' < 'prey')
+            if (winnerDecidedStep === null) {
+                const activeArr = simState.cells.sortedActiveCells;
+                const len = activeArr.length;
+                const currentGridRadius = simState.config.hexGridActualRadius;
+                const allIn = simState.cells.allInBounds;
+                let firstLive = null;
+                let firstIdx = -1;
+                for (let i = 0; i < len; i++) {
+                    const c = activeArr[i];
+                    if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
+                        firstLive = c;
+                        firstIdx = i;
+                        break;
+                    }
+                }
+
+                if (firstLive === null) {
+                    winnerDecidedStep = simState.simulationStepCount - 1;
+                    exactWinnerString = "Empty Grid (Draw)";
+                } else {
+                    let lastLive = firstLive;
+                    for (let i = len - 1; i > firstIdx; i--) {
+                        const c = activeArr[i];
+                        if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
+                            lastLive = c;
+                            break;
+                        }
+                    }
+                    if (firstLive.typeInt === lastLive.typeInt) {
+                        // Verify no different type exists strictly in between (in case of non-prefix manual ID)
+                        let secondType = false;
+                        const t0 = firstLive.typeInt;
+                        for (let i = firstIdx + 1; i < len; i++) {
+                            const c = activeArr[i];
+                            if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && c.typeInt !== t0 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
+                                secondType = true;
+                                break;
+                            }
+                        }
+                        if (!secondType) {
+                            winnerDecidedStep = simState.simulationStepCount - 1;
+                            exactWinnerString = (t0 === 0) ? "Attackers" : (t0 === 1) ? "Prey" : "Defenders";
+                        }
+                    }
+                }
+            }
+
+            if (global.stopOnWinner) {
+                // 2. Safely break on the STRICTLY NEXT recording boundary
+                const stepJustFinished = simState.simulationStepCount - 1;
+                if (winnerDecidedStep !== null && stepJustFinished > winnerDecidedStep && stepJustFinished % (simState.config.historyRecordRate || 1) === 0) {
+                    let finalLastData = simState.historicalData.length > 0 ? simState.historicalData[simState.historicalData.length - 1] : null;
+                    if (!finalLastData || finalLastData.time < stepJustFinished) {
+                        stepCountActiveCellsIntoHistorical(simState.cells, simState.config.hexGridActualRadius);
+                        finalLastData = simState.historicalData[simState.historicalData.length - 1];
+                    }
+                    let winner = "Empty Grid (Draw)";
+                    if (finalLastData) {
+                        if (finalLastData.liveAttackers > 0) winner = "Attackers Won";
+                        else if (finalLastData.livePrey > 0) winner = "Prey Won";
+                        else if (finalLastData.liveDefenders > 0) winner = "Defenders Won";
+                    }
+                    __cliEarlyStopMessage = winner + ' (Winner at step ' + winnerDecidedStep + ', stopped at ' + stepJustFinished + ')';
+                    console.log('\\nSimulation stopped early: ' + winner + '! (Winner at step ' + winnerDecidedStep + ', stopped at ' + stepJustFinished + ')');
                     break;
                 }
             }
 
-            if (firstLive === null) {
-                winnerDecidedStep = simState.simulationStepCount - 1;
-                exactWinnerString = "Empty Grid (Draw)";
-            } else {
-                let lastLive = firstLive;
-                for (let i = len - 1; i > firstIdx; i--) {
-                    const c = activeArr[i];
-                    if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
-                        lastLive = c;
-                        break;
-                    }
+            // Yield to event loop every 100 steps to let Node GC breathe
+            if (simState.simulationStepCount % 100 === 0) {
+                await new Promise(resolve => setImmediate(resolve));
+            }
+
+            const now = Date.now();
+            if (now - lastPrintTime >= 1000 || simState.simulationStepCount === totalMinutes) {
+                lastPrintTime = now;
+                const percent = Math.floor((simState.simulationStepCount / totalMinutes) * 100);
+                const bar = '█'.repeat(Math.floor(percent / 5)) + '░'.repeat(20 - Math.floor(percent / 5));
+                let preyCount = 0, attCount = 0, defCount = 0;
+                for (let c of simState.cells.values()) {
+                    if (!isWithinHexBounds(c.q, c.r, simState.config.hexGridActualRadius) || c.isEffectivelyGone) continue;
+                    if (c.isDead || c.isLysing) continue;
+                    if (c.type === 'prey') preyCount++;
+                    else if (c.type === 'attacker') attCount++;
+                    else if (c.type === 'defender') defCount++;
                 }
-                if (firstLive.typeInt === lastLive.typeInt) {
-                    // Verify no different type exists strictly in between (in case of non-prefix manual ID)
-                    let secondType = false;
-                    const t0 = firstLive.typeInt;
-                    for (let i = firstIdx + 1; i < len; i++) {
-                        const c = activeArr[i];
-                        if (!c.isDead && !c.isLysing && !c.isEffectivelyGone && c.typeInt !== 3 && c.typeInt !== t0 && (allIn || isWithinHexBounds(c.q, c.r, currentGridRadius))) {
-                            secondType = true;
-                            break;
-                        }
-                    }
-                    if (!secondType) {
-                        winnerDecidedStep = simState.simulationStepCount - 1;
-                        exactWinnerString = (t0 === 0) ? "Attackers" : (t0 === 1) ? "Prey" : "Defenders";
-                    }
+                let extra = "   ";
+                if (winnerDecidedStep !== null) extra = " | Winner: " + exactWinnerString + " @" + winnerDecidedStep + "   ";
+                const statusStr = "[" + bar + "] " + percent + "% | Step: " + simState.simulationStepCount + "/" + totalMinutes + " | Att: " + attCount + ", Prey: " + preyCount + ", Def: " + defCount + extra;
+                if (global.__isWorkerMode && typeof process.send === 'function') {
+                    process.send({ type: 'status', text: statusStr.trim() });
+                } else {
+                    process.stdout.write("\\r" + statusStr);
                 }
             }
         }
-
-        if (global.stopOnWinner) {
-            // 2. Safely break on the STRICTLY NEXT recording boundary
-            const stepJustFinished = simState.simulationStepCount - 1;
-            if (winnerDecidedStep !== null && stepJustFinished > winnerDecidedStep && stepJustFinished % (simState.config.historyRecordRate || 1) === 0) {
-                let winner = "Empty Grid (Draw)";
-                if (lastData) {
-                    if (lastData.liveAttackers > 0) winner = "Attackers Won";
-                    else if (lastData.livePrey > 0) winner = "Prey Won";
-                    else if (lastData.liveDefenders > 0) winner = "Defenders Won";
-                }
-                __cliEarlyStopMessage = winner + ' (Winner at step ' + winnerDecidedStep + ', stopped at ' + stepJustFinished + ')';
-                console.log('\\nSimulation stopped early: ' + winner + '! (Winner at step ' + winnerDecidedStep + ', stopped at ' + stepJustFinished + ')');
-                break;
-            }
+    } catch (simErr) {
+        if (__cliVideoWriter) {
+            try { await __cliVideoWriter.abort(); } catch (_) {}
+            __cliVideoWriter = null;
         }
-
-        // Yield to event loop every 100 steps to let Node GC breathe
-        if (simState.simulationStepCount % 100 === 0) {
-            await new Promise(resolve => setImmediate(resolve));
-        }
-
-        const now = Date.now();
-        if (now - lastPrintTime >= 1000 || simState.simulationStepCount === totalMinutes) {
-            lastPrintTime = now;
-            const percent = Math.floor((simState.simulationStepCount / totalMinutes) * 100);
-            const bar = '█'.repeat(Math.floor(percent / 5)) + '░'.repeat(20 - Math.floor(percent / 5));
-            let preyCount = 0, attCount = 0, defCount = 0;
-            for (let c of simState.cells.values()) {
-                if (!isWithinHexBounds(c.q, c.r, simState.config.hexGridActualRadius) || c.isEffectivelyGone) continue;
-                if (c.isDead || c.isLysing) continue;
-                if (c.type === 'prey') preyCount++;
-                else if (c.type === 'attacker') attCount++;
-                else if (c.type === 'defender') defCount++;
-            }
-            let extra = "   ";
-            if (winnerDecidedStep !== null) extra = " | Winner: " + exactWinnerString + " @" + winnerDecidedStep + "   ";
-            const statusStr = "[" + bar + "] " + percent + "% | Step: " + simState.simulationStepCount + "/" + totalMinutes + " | Att: " + attCount + ", Prey: " + preyCount + ", Def: " + defCount + extra;
-            if (global.__isWorkerMode && typeof process.send === 'function') {
-                process.send({ type: 'status', text: statusStr.trim() });
-            } else {
-                process.stdout.write("\\r" + statusStr);
-            }
-        }
+        throw simErr;
     }
     console.log();
 
@@ -1184,10 +1239,16 @@ async function runCLI() {
         console.log("Saved " + __cliExportedFrames + " PNG frames to: " + __cliImagesDir);
     }
     if (__cliVideoWriter) {
-        console.log("Finalizing MP4 video (" + __cliExportedFrames + " frames)...");
-        await __cliVideoWritePromise;
-        await __cliVideoWriter.finalize();
-        console.log("Saved: " + videoPath);
+        try {
+            console.log("Finalizing MP4 video (" + __cliExportedFrames + " frames)...");
+            await __cliVideoWritePromise;
+            await __cliVideoWriter.finalize();
+            console.log("Saved: " + videoPath);
+        } catch (vidErr) {
+            try { await __cliVideoWriter.abort(); } catch (_) {}
+            __cliVideoWriter = null;
+            throw vidErr;
+        }
     }
 
     // Generate text report
@@ -1254,6 +1315,7 @@ async function runCLI() {
 function resetCliAndSimStateForNextJob() {
     global.setTimeout = __origSetTimeout;
     globalThis.__lastUrlValidationInfo = null;
+    globalThis.__earlyValidationResult = null;
     globalThis.__settingsDataTableRecordRate = null;
     if (bft6Fd) {
         try { fs.closeSync(bft6Fd); } catch (_) {}

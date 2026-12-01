@@ -53,13 +53,13 @@ BacFighT6 is a discrete-time (`1 step = 1 minute`), spatially explicit 2D **axia
 1. **Four Grid Occupants:**
    - **Attacker (`attacker`, red):** T6SS-armed predator/competitor. Secretes Attacker Autoinducer (AI) for Quorum Sensing (`Attacker_QS_*`) to gate T6SS firing, performs chemotaxis up Prey AI gradients (`Attacker_Movement_Prey_AI_Attraction_*`), fires Lytic (`L`) and/or Non-Lytic (`NL`) T6SS effectors at adjacent hexes, and can gain replication acceleration after lysing targets (`Attacker_Replication_Reward_*`).
    - **Prey (`prey`, blue):** Target strain. Secretes Prey AI (`Prey_QS_*`) which Attackers can sense; can synthesize a 5-layer protective polysaccharide capsule (`Prey_Capsule_*`, optionally inherited 50/50 on division when `Prey_Capsule_Inheritance_On_Division=true`); can produce/release diffusible Non-Lytic (`NL`) and Lytic (`L`) bacteriocins (`Prey_Toxin_*`); and releases LacZ upon lysis (`Prey_LacZ_Units_per_Lysis`), converting CPRG substrate into magenta background tint.
-   - **Defender (`defender`, yellow-orange):** Resident sentinel/competitor. Fires randomly (`Defender_Random_Fire_*`) or **retaliates** against neighbors that hit it (`Defender_Retaliation_*` — "Tit-for-Tat"). Can also earn lysis-driven replication rewards (`Defender_Replication_Reward_*`) and absorb environmental Prey toxins (`Defender_Prey_Toxin_*_Absorption_Rate_Percent`).
+   - **Defender (`defender`, yellow-orange):** Resident sentinel/competitor. Fires randomly (`Defender_Random_Fire_*`, picking uniformly among all **6 axial directions**, firing into empty space if unoccupied) or **retaliates** against neighbors that hit it (`Defender_Retaliation_*` — "Tit-for-Tat"). Can also earn lysis-driven replication rewards (`Defender_Replication_Reward_*`) and absorb environmental Prey toxins (`Defender_Prey_Toxin_*_Absorption_Rate_Percent`).
    - **Barrier (`barrier`, dark brown):** Static, impassable hex obstacles that block movement, T6SS firing, and signal/toxin diffusion (zero-flux Neumann boundaries).
 
 2. **Key Spatial Mechanisms (Critical for Designing Experiments):**
    - **Lytic vs. Non-Lytic Corpses:** Non-Lytic (`NL`) toxins arrest cell growth (`Dead` dark gray cells that **physically occupy hexes indefinitely** and sponge adjacent contact hits if contact-biased), building diffusion/spatial corpse barriers. Lytic (`L`) toxins trigger bursting after `ceil(Base_Lysis_Delay / effectiveLyticUnits)` steps, freeing the hex for division/movement.
    - **Contact Sensing Bias (`Attacker_T6SS_Contact_Sensing_Bias_Percent`):** Any occupied neighbor hex (`attacker`, `prey`, `defender`, `barrier`, or `Dead` NL corpse) counts as a physical "contact" when selecting contact-biased targets; barriers and dead cells still count as contacts and absorb hits.
-   - **Step Update Order (`runSimulationStep`):** Clean up expired lysing cells & decrement cooldowns (`division`, `fire`, `move`, `capsule`) -> Prey toxin absorption & damage -> Attacker QS & T6SS firing -> Defender random/retaliatory firing -> Cell replication (`50/50` split of `capsuleLayers` when `Prey_Capsule_Inheritance_On_Division=true` or accumulated internal toxins in lysis-release mode) -> Cell movement -> AI & Toxin production/diffusion/decay -> CPRG enzymatic kinetics -> History/stats logging.
+   - **Step Update Order (`runSimulationStep`):** Clean up expired lysing cells & decrement cooldowns (`division`, `fire`, `move`, `capsule`) -> Prey toxin absorption & damage -> Attacker QS & T6SS firing -> Defender random/retaliatory firing -> Cell replication (`50/50` split of `capsuleLayers` when `Prey_Capsule_Inheritance_On_Division=true`; note committed Prey toxin producers with `isPreyToxinProducer === true` **halt cell division immediately** in both continuous and lysis-release modes because `canReplicate()` returns `false`) -> Cell movement -> AI & Toxin production/diffusion/decay -> CPRG enzymatic kinetics -> History/stats logging.
 
 ---
 
@@ -81,13 +81,15 @@ node --max-old-space-size=8192 headless.js [OPTIONS] "URL_Parameter_String"
 - `-tsv_rate <N>`: Record `_data_table.tsv` rows every `N` steps (defaults to `Simulation_History_Record_Rate`; decouples TSV cadence from sparse `.bft6`/video `Simulation_History_Record_Rate`)
 - `-export_final_arena <true|file.tsv|false>`: Write final live/barrier hex layout TSV (`q\tr\ttype`) at run completion (`false`/`0`/`null` disables export)
 - `-strict <true|false>`: Promote unknown parameter keys (URL or `-settings` TSV), capacity overflow, and physiological warning bounds into fatal errors
-- `-images <true|false>`: Override `Image_Export_Enabled` to export `image_XXXXX.png` frames (requires `@napi-rs/canvas`)
+- `-verbose <true|false>`: Print diagnostic RNG reset and init logs in CLI mode (default `false`)
+- `-images <true|false>`: Override `Image_Export_Enabled` to export `image_XXXXX.png` frames into `<prefix>_images/` (requires `@napi-rs/canvas`)
 - `-imagesize <px>`: Override `Image_Export_Size_px` (default `1000`)
 - `-video <true|false>`: Encode `<prefix>_video.mp4` directly via `ffmpeg` (requires `@napi-rs/canvas` + `ffmpeg`)
 - `-fps <N>`: Video FPS (default `30`)
 - `-vpreset <preset>`: `ffmpeg` x264 preset (e.g. `fast`, `medium`)
 - `-crf <N>`: `ffmpeg` CRF quality (e.g. `23`)
-- `-vthreads <N>`: `ffmpeg` thread count (set `2`–`3` when rendering multiple videos concurrently)
+- `-vthreads <N>`: `ffmpeg` thread count (set `2`–`3` when rendering multiple videos concurrently to avoid container thread-pool exhaustion)
+- `-pix_fmt <fmt>`: `ffmpeg` pixel format (default `yuv420p`; e.g. `yuv444p` for crisp 1px lines)
 - `-webapp_url <url>`: Base URL used in `<prefix>_webapp_link.txt` (default `https://baslerlab.github.io/BacFighT6/index.html`)
 
 ### B. Multi-Core Parallel CLI (`run_parallel.js`)
@@ -96,21 +98,21 @@ node run_parallel.js --workers 8 --iterations 50 --outdir ./out \
   --params "preset=battleroyale&Simulation_Duration_Minutes=3000" \
   [--winner true|false] [--startseed 1] [--settings file.tsv] [--arena "arenas/soil_{seed}.tsv"] \
   [--prefix myrun] [--tsv_rate 1] [--export_final_arena true] [--strict false] \
-  [--images true|false] [--imagesize 1000] [--video true|false] [--fps 30] [--vpreset fast] [--crf 23] [--vthreads 2]
+  [--images true|false] [--imagesize 1000] [--video true|false] [--fps 30] [--vpreset fast] [--crf 23] [--vthreads 2] [--pix_fmt yuv420p]
 ```
-- **Defaults & Seed Rule:** `run_parallel.js` defaults to `--winner true` (unlike `headless.js -winner false` — pass `--winner false` for fixed-duration trajectories). Do not put `Simulation_Seed=` inside `--params`; `run_parallel.js` automatically strips it with a warning and appends `&Simulation_Seed=<currentSeed>` at the end so `--startseed` always governs each replicate. `--arena` and `--prefix` support `{seed}` placeholder interpolation.
+- **Defaults & Seed Rule:** `run_parallel.js` defaults to `--winner true` (unlike `headless.js -winner false` — pass `--winner false` for fixed-duration trajectories). Do not put `Simulation_Seed=` inside `--params`; `run_parallel.js` automatically strips it with a warning and appends `&Simulation_Seed=<currentSeed>` at the end so `--startseed` always governs each replicate. `--arena` and `--prefix` support `{seed}` placeholder interpolation; without `{seed}`, `--prefix myrun` appends `_seed<N>` (`myrun_seed<N>_*`).
 
 ### C. High-Throughput Persistent Worker Pool (`headless.js --worker`)
 For parameter sweeps (`>50` runs), fork persistent worker processes instead of spawning fresh `node` processes per run:
 1. Fork `child_process.fork('headless.js', ['--worker'], { execArgv: ['--max-old-space-size=8192'] })`.
-2. Wait for `{ type: 'ready' }` on IPC.
+2. Wait for `{ type: 'ready' }` on IPC (workers emit periodic `{ type: 'status', text }` progress updates while running, so always dispatch on `msg.type` rather than using `.once('message')` to await completion).
 3. Send `{ type: 'run', id: jobId, argv: ['-output', dir, '-prefix', prefix, '-winner', 'false', '-optimized', 'true', paramStr] }`.
 4. Receive `{ type: 'done', id: jobId, code: 0, earlyStop }` (invalid configs return `code: 1` cleanly without crashing the worker).
 5. Reuse the same worker immediately for the next run, then shut down when the queue is empty.
 
 ### D. Offline `.bft6` Renderer (`render.js`)
 ```bash
-node render.js <session.bft6> [-output <dir>] [-prefix name] [-from 0] [-to 5000] [-rate 10] [-step_rate 100] [-size 1000] [-images true|false] [-video true|false] [-fps 30] [-vpreset fast] [-crf 23] [-vthreads 2]
+node render.js <session.bft6> [-output <dir>] [-prefix name] [-from 0] [-to 5000] [-rate 10] [-step_rate 100] [-size 1000] [-images true|false] [-video true|false] [-fps 30] [-vpreset fast] [-crf 23] [-vthreads 2] [-pix_fmt yuv420p]
 ```
 - `-rate <N>` renders every `N`th *recorded in-range frame* (index-based, plus the final frame in range), whereas `-step_rate <N>` filters by `step % N === 0` (plus the final frame in range).
 
@@ -149,9 +151,10 @@ q	r	type
 Every run produces (in `-output`):
 - `<prefix>_data_table.tsv`: Columns:
   `Time`, `LiveAttackers`, `LivePrey`, `LiveDefenders`, `DeadLysingAttackers`, `DeadLysingPrey`, `DeadLysingDefenders`, `CumulativeFirings`, `CumulativeAttKilled`, `CumulativePreyKilled`, `CumulativeDefKilled`, `CumulativeAttLysed`, `CumulativePreyLysed`, `CumulativeDefLysed`, `CPRGConverted`
-- `<prefix>_report.txt`: Outcome (`Attackers` / `Prey` / `Defenders` / `Draw (Multiple surviving strains)` / `Extinction (No survivors)`, or `Simulation Stopped by Winner (...)` when `-winner true` / `--winner true` stops early), remaining counts, cumulative kills/lyses/firings, CPRG conversion.
+- `<prefix>_report.txt`: Outcome (`Attackers` / `Prey` / `Defenders` / `Draw (Multiple surviving strains)` / `Extinction (No survivors)`, or `Simulation Stopped by Winner (...)` when `-winner true` / `--winner true` stops early — note early-stop checks live cells, so residual `DeadLysing` cells may still burst afterward meaning `CumulativeKilled > CumulativeLysed`, and `Winner decided:` is also recorded during `--winner false` runs), remaining counts, cumulative kills/lyses/firings, CPRG conversion.
 - `<prefix>_settings.tsv`: Exact effective configuration (only emits `Prey_Capsule_Inheritance_On_Division\ttrue` when enabled).
-- `<prefix>_webapp_link.txt`: Direct clickable URL (`https://baslerlab.github.io/BacFighT6/index.html?...`) reproducing that exact seed & parameter set in the browser! Include this link when reporting notable discoveries to the user (note: custom `-arena` geometries must also be loaded via the UI's Import Arena button or hosted via `arenaFileURL=...`).
+- `<prefix>_webapp_link.txt`: Direct clickable URL (`https://baslerlab.github.io/BacFighT6/index.html?...`, always emitting `Simulation_Seed` and all three `*_Initial_Count` values for exact replay even under non-20 radii or presets; note custom `-arena` geometries must also be loaded via the UI's Import Arena button or hosted via `arenaFileURL=...`).
+- Optional media/history filenames: `<prefix>_history_steps_00000_to_NNNNN.bft6` (when history saving is active), `<prefix>_images/image_00000.png` (when `-images true`), `<prefix>_video.mp4` (when `-video true`), and `<prefix>_final_arena.tsv` (when `-export_final_arena true`).
 
 ---
 
@@ -171,12 +174,12 @@ Every run produces (in `-output`):
 | `preytoxin` | `30` | `600` | `10%` (`1:1`, `Def=0`) | `0` | `Trigger=standard`, `Release_On_Lysis=true`, `StartProb=0.1%`, `NL/L Prod=10/10` |
 | `battleroyale` | `50` | `3000` | `30%` (`10% Att / 80% Prey / 10% Def`) | `0` | `230/1835/230` at `R=50`; `Att` (`CD 1–3, Precision 100%, Kin 100%, Contact 100%, AI Move 50%, Reward 3`); `Prey` (`Rep 60±10, Cap 75%, K=5000, Prey_QS 100, Toxin 20/20 Lysis Start 0.01%`); `Def` (`Move 50%, Sense 90%, Res 80/80%, Reward 3`) |
 
-*(Note: Setting `Arena_Radius` dynamically scales cell counts for every preset if `*_Initial_Count` is not explicitly set in the URL or `-settings` TSV. For `preset=preytoxin`, `Prey_Toxin_Trigger_Mode=qs` or `=attacker` are individual overrides after `preset=preytoxin` finishes, so also explicitly set `Prey_QS_Production_Rate_per_min` + `K` for `qs`, or `Prey_Sensitivity_vs_Att_NL_Units_to_Die=6` for `attacker`.)*
+*(Note: `preset=density` uses default `10%` Prey resistance vs `preset=sensitivity` with `0%` resistance. Setting `Arena_Radius` dynamically scales cell counts for every preset if `*_Initial_Count` is not explicitly set in the URL or `-settings` TSV. For `preset=preytoxin`, `Prey_Toxin_Trigger_Mode=qs` or `=attacker` are individual overrides after `preset=preytoxin` finishes, so also explicitly set `Prey_QS_Production_Rate_per_min` + `K` for `qs`, or `Prey_Sensitivity_vs_Att_NL_Units_to_Die=6` for `attacker`.)*
 
 ### Hard Parameter Bounds & Exact Mathematical Kinetics (`script.js`)
 1. `Arena_Radius`: integer `>= 1` (`<= 35–50` recommended in browser UI `<= 100`; larger arenas work in CLI within memory).
 2. **Replication Cooldowns (`Mean` / `Range`):**
-   - When active (`Mean >= 0`): **`Mean >= 15`** and **`Mean - Range >= 15`**.
+   - When active (`Mean >= 0`): **`Mean >= 15`** and **`Mean - Range >= 15`** (note: lowering `Mean=15` from defaults like `Range=5` requires also setting `Range=0`).
    - Setting `Mean = -1` disables baseline replication for **any** cell type (**Attacker, Prey, and Defender**).
    - When `Reward_Lyses_per_Reward > 0`: **`Reward_Mean >= 15`** and **`Reward_Mean - Reward_Range >= 15`**, OR **`Reward_Mean = -1`** (immediate replication reward: `replicationCooldown = 0`).
 3. **Diffusion Coefficients (`Prey_QS_Diffusion_Rate`, `Attacker_QS_Diffusion_Rate`, `Prey_Toxin_NL_Diffusion_Rate`, `Prey_Toxin_L_Diffusion_Rate`):**
@@ -187,16 +190,18 @@ Every run produces (in `-output`):
 6. **Core Kinetics Formulas (`script.js`):**
    - **Hill Switch (Attacker QS & Prey Capsule / Toxin QS):** `K < 0 -> 1.0`; `K === 0 -> (AI > 0 ? 1.0 : 0.0)`; `K > 0 -> AI^n / (K^n + AI^n)`.
    - **Hex PDE Diffusion & Decay (`updateAiGrid`):** `newC = (C + sum_{nb} D * (C_nb - C)) * (1 - degRate)` with zero-flux reflective outer walls & barrier cells (`barrier` hexes block movement, T6SS firing, and chemical flux), rounded to 5 decimals; writes `0` below `minWrite` (`4.9e-6` for AI, `0.01` for toxins).
-   - **Environmental Toxin Uptake:** `absorbed = Math.floor(localToxin * absorptionRate)` (integer floor — concentrations below `1 / absorptionRate` yield zero uptake per step).
-   - **Lysis Timing:** T6SS / toxin lysis sets `lysisTimer = Math.ceil(baseLysisDelay / effectiveLyticUnits)`. Suicidal bacteriocin lysis in `Prey_Toxin_Release_On_Lysis=true` uses a fixed 10-step bursts delay once accumulated internal toxins cross the cell's random threshold (`[Min, Max]`).
+   - **Environmental Toxin Uptake:** `absorbed = Math.floor(localToxin * absorptionRate)` (integer floor — concentrations below `1 / absorptionRate` yield zero uptake per step), **gated by the cell's resistance roll (`rng() >= resistanceChance`)**. Consequently, **`100%`-resistant cells absorb `0` toxin and do not deplete the grid**; building a living toxin sponge requires `< 100%` resistance (e.g., `90–95%`) combined with a high lethal threshold.
+   - **Lysis Timing:** T6SS / toxin lysis sets `lysisTimer = Math.ceil(baseLysisDelay / effectiveLyticUnits)`. Suicidal bacteriocin lysis in `Prey_Toxin_Release_On_Lysis=true` uses a fixed 10-step burst delay once accumulated internal toxins cross the cell's random threshold (`[Min, Max]`). Committed producers (`isPreyToxinProducer === true`) halt replication (`canReplicate()` returns `false`).
    - **SOS / `attacker` Toxin Trigger:** Activated by accumulated Attacker NL hits (`>= Prey_Toxin_Initiation_Threshold`), so `Initiation_Threshold` **must** be `< Prey_Sensitivity_vs_Att_NL_Units_to_Die` (otherwise Prey dies before initiating toxin).
    - **CPRG / Report Notes:** `_data_table.tsv` logs every `Data_Table_Record_Rate` (or `Simulation_History_Record_Rate` if unset) steps. `_report.txt` includes wall-clock `Calculation Time (s)` (exclude when byte-diffing determinism).
 
 ### `.bft6` MessagePack v3 Archive Schema (`canvas_bridge.streamDecodeBft6`)
-A `.bft6` archive is a MessagePack map `{ schema_version: 3, cell_schema: [...32 keys...], settingsTSV: "...", history: [...] }`.
-- Decode efficiently without loading huge files into DOM state via `canvasBridge.streamDecodeBft6(path, { onMetadata, onFrame })` (`canvas_bridge.js`).
-- Each frame has `simulationStepCount`, `activeFiringsThisStep`, `attackerAiGrid`, `preyAiGrid`, `preyToxinNLGrid`, `preyToxinLGrid` (sparse `[ "q,r", val ]` entries), and `cells` (32-element arrays in `CELL_SCHEMA` order):
-  `0:q, 1:r, 2:type(0=att,1=prey,2=def,3=bar), 3:id_num, 4:moveCD, 5:repCD, 6:accNL, 7:accL, 8:accPreyNL, 9:accPreyL, 10:isDead, 11:isLysing, 12:lysisTimer, 13:isEffectivelyGone, 14:fireCD, 15:sensedAttackFromKey, 16:isRetaliating, 17:retaliationTargetKey, 18:retaliationsRem, 19:maxRetalBurst, 20:randFireCD, 21:capsuleLayers, 22:capsuleCD, 23:isFormingCapsule, 24:kills, 25:lyses, 26:claimedRepRewards, 27:intPreyToxNL, 28:intPreyToxL, 29:isPreyToxinProducer, 30:preyToxinLysisThreshold, 31:continuousToxinProduced`.
+A `.bft6` archive is stored on disk as a MessagePack map `{ schema_version: 3, cell_schema: [...32 keys...], settingsTSV: "...", history: [...] }`.
+- Decode efficiently via `canvasBridge.streamDecodeBft6(path, { onMetadata, onFrame })` (`canvas_bridge.js`):
+  - `onMetadata` receives **camelCase** `{ schemaVersion, cellSchema, settingsTSV, totalFrames }`.
+  - `onFrame` receives `{ simulationStepCount, rngDrawCountAtStep, nextCellId, cumulativeFirings, cumulativeKills, cumulativeLyses, totalCPRGConverted, remainingCPRGSubstrate, totalActiveLacZReleased, firingsThisStep, killedThisStep, lysedThisStep, activeFiringsThisStep, attackerAiGrid, preyAiGrid, preyToxinNLGrid, preyToxinLGrid, cells, isOffloaded }` (sparse `[ "q,r", val ]` entries for grids).
+  - Each `cells` entry is a 32-element array matching exact `CELL_SCHEMA` names (`script.js`):
+    `0:q, 1:r, 2:type(0=att,1=prey,2=def,3=bar), 3:id_num, 4:movementCooldown, 5:replicationCooldown, 6:accumulatedNonLyticToxins, 7:accumulatedLyticToxins, 8:accumulatedPreyToxinNL, 9:accumulatedPreyToxinL, 10:isDead, 11:isLysing, 12:lysisTimer, 13:isEffectivelyGone, 14:t6ssFireCooldownTimer, 15:sensedAttackFromKey, 16:isRetaliating, 17:retaliationTargetKey, 18:retaliationsRemainingThisBurst, 19:currentMaxRetaliationsForBurst, 20:t6ssRandomFireCooldownTimer, 21:capsuleLayers, 22:capsuleCooldown, 23:isFormingCapsule, 24:kills, 25:lyses, 26:claimedReplicationRewards, 27:internalPreyToxinNL, 28:internalPreyToxinL, 29:isPreyToxinProducer, 30:preyToxinLysisThreshold, 31:continuousToxinProduced`.
 
 ### `universal_summary.py` Output Schemas
 - Per-folder `batch_summary_<TS>.tsv`: `File Name Prefix | Seed | Settings | Total Steps | Winner Decided Step | Calculation Time | LiveAttackers | LivePrey | LiveDefenders | Winner` (sorted numerically by `Seed`).
